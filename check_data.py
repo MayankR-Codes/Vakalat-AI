@@ -32,7 +32,7 @@ for filename in sorted(os.listdir(ACTS_DIR)):
         full_text = ""
         empty_pages = 0
         for page in doc:
-            text = page.get_text()
+            text = page.get_text() or ""
             if len(text.strip()) < 10:
                 empty_pages += 1
             full_text += text
