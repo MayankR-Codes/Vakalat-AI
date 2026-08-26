@@ -46,7 +46,7 @@ logger = logging.getLogger(__name__)
 # ─────────────────────────────────────────────────────────────────────────────
 
 DEFAULT_TOP_K       = 5     # Number of ChromaDB chunks to retrieve per query
-GEMINI_MODEL        = "gemini-2.5-flash"
+GEMINI_MODEL        = "gemini-3.6-flash"
 GEMINI_TEMPERATURE  = 0.1   # Low temperature = more deterministic legal answers
 
 

@@ -40,7 +40,7 @@ from app.services.vector_store import VectorStoreService
 try:
     import google.generativeai as genai
     genai.configure(api_key=GOOGLE_API_KEY)
-    MODEL = genai.GenerativeModel("gemini-2.5-flash")
+    MODEL = genai.GenerativeModel("gemini-3.6-flash")
 except Exception as e:
     print(f"[ERROR] Could not load Gemini: {e}")
     sys.exit(1)
@@ -274,10 +274,9 @@ def check_quality(response: dict) -> bool:
 def run_accuracy_tests():
     print("=" * 80)
     print("VAKALAT AI — MODEL ACCURACY TEST SUITE")
-    print("Tests: ChromaDB Retrieval + Gemini 2.5 Flash Reasoning")
-    print("=" * 80)
+    print("Tests: ChromaDB Retrieval + Gemini 3.6 Flash Reasoning")
     print(f"ChromaDB : {CHROMA_DIR}")
-    print(f"Model    : gemini-2.5-flash")
+    print(f"Model    : gemini-3.6-flash")
     print(f"Cases    : {len(TEST_CASES)}")
     print("=" * 80)
 

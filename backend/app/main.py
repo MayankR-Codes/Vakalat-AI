@@ -68,7 +68,7 @@ async def lifespan(app: FastAPI):
         else:
             logger.info(f"ChromaDB ready — {doc_count:,} legal chunks loaded.")
 
-        logger.info("Gemini 2.5 Flash model configured.")
+        logger.info("Gemini 3.6 Flash model configured.")
         logger.info("Vakalat AI is READY to serve requests.")
 
     except Exception as e:
@@ -94,7 +94,7 @@ app = FastAPI(
         "Submit a plain-language description of an incident and receive a "
         "structured legal analysis identifying the applicable Indian Act, "
         "specific sections, punishments, and actionable next steps.\n\n"
-        "Powered by **Google Gemini 2.5 Flash** and a RAG pipeline over "
+        "Powered by **Google Gemini 3.6 Flash** and a RAG pipeline over "
         "**26 Indian Acts** indexed in ChromaDB.\n\n"
         "> ⚠️ For educational purposes only. Not a substitute for legal advice."
     ),

@@ -29,7 +29,7 @@ offense_router = APIRouter()
         "Accepts a plain-language description of an incident and returns a "
         "full legal analysis — offense name, applicable Act, specific sections, "
         "punishments, plain explanation, and recommended action.\n\n"
-        "Powered by ChromaDB retrieval over 26 Indian Acts + Gemini 2.5 Flash."
+        "Powered by ChromaDB retrieval over 26 Indian Acts + Gemini 3.6 Flash."
     ),
 )
 async def identify_offense(
