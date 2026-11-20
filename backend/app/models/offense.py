@@ -189,6 +189,25 @@ class TranscribeResponse(BaseModel):
     )
 
 
+class SynthesizeRequest(BaseModel):
+    """
+    Request body for POST /api/v1/audio/synthesize
+    Converts legal explanation text to speech audio.
+    """
+    text: str = Field(
+        ...,
+        min_length=1,
+        max_length=5000,
+        description="Text to convert to natural speech.",
+        examples=["Under BNS Section 304, snatching is a non-bailable offense."],
+    )
+    language: Optional[str] = Field(
+        default="en",
+        description="Spoken language. 'en' for Indian English, 'hi' for Hindi.",
+        pattern="^(en|hi)$",
+    )
+
+
 # ─────────────────────────────────────────────────────────────
 # HEALTH MODEL
 # ─────────────────────────────────────────────────────────────

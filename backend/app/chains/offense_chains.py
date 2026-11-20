@@ -33,7 +33,7 @@ from typing import Optional
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import SystemMessage, HumanMessage
 
-from ..config import GOOGLE_API_KEY
+from ..config import GOOGLE_API_KEY, GEMINI_MODEL
 from ..models.offense import OffenseIdentifyResponse, LegalSection
 from ..prompts.offense_prompts import get_system_prompt, get_human_message
 from ..services.vector_store import VectorStoreService
@@ -46,7 +46,7 @@ logger = logging.getLogger(__name__)
 # ─────────────────────────────────────────────────────────────────────────────
 
 DEFAULT_TOP_K       = 5     # Number of ChromaDB chunks to retrieve per query
-GEMINI_MODEL        = "gemini-3.6-flash"
+# GEMINI_MODEL imported from config
 GEMINI_TEMPERATURE  = 0.1   # Low temperature = more deterministic legal answers
 
 

@@ -1,19 +1,30 @@
 """
 Vakalat AI — Offense API Endpoints
 ====================================
-Handles all offense identification requests.
+Handles all offense identification requests (text and voice).
 
 Endpoints:
-    POST /api/v1/offense/identify        ← text input
-    POST /api/v1/offense/identify-voice  ← voice input (Sprint 1.2)
+    POST /api/v1/offense/identify        ← text input (RAG pipeline)
+    POST /api/v1/offense/identify-voice  ← voice input (STT → RAG → TTS URL)
 """
 
-from fastapi import APIRouter, HTTPException, status
+import logging
+from typing import Optional
+from urllib.parse import quote
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 
 from ...models.offense import OffenseIdentifyRequest, OffenseIdentifyResponse
 from ...chains.offense_chains import get_offense_chain
+from ...services.stt_service import get_stt_service
+
+logger = logging.getLogger(__name__)
 
 offense_router = APIRouter()
+
+MAX_AUDIO_SIZE_BYTES = 25 * 1024 * 1024
+SUPPORTED_AUDIO_EXTENSIONS = {
+    ".m4a", ".aac", ".wav", ".mp3", ".ogg", ".webm", ".flac", ".wma"
+}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -50,17 +61,20 @@ async def identify_offense(
 
     except RuntimeError as e:
         # Gemini API call failed
+        logger.error(f"AI service error during offense identification: {e}")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"AI service error: {str(e)}",
         )
     except ValueError as e:
         # JSON parsing failed
+        logger.error(f"Response parsing error: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Response parsing error: {str(e)}",
         )
     except Exception as e:
+        logger.error(f"Unexpected error during offense identification: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Unexpected error: {str(e)}",
@@ -68,7 +82,7 @@ async def identify_offense(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# POST /api/v1/offense/identify-voice  [Sprint 1.2 — Audio Pipeline]
+# POST /api/v1/offense/identify-voice
 # ─────────────────────────────────────────────────────────────────────────────
 
 @offense_router.post(
@@ -77,19 +91,126 @@ async def identify_offense(
     status_code=status.HTTP_200_OK,
     summary="Identify Offense from Voice",
     description=(
-        "Accepts a voice recording (`.m4a`, `.wav`, `.mp3`), transcribes it "
-        "using Whisper, runs the RAG pipeline, and returns a legal analysis "
-        "with an audio URL for the spoken response.\n\n"
-        "**Coming in Sprint 1.2** after the audio pipeline is built."
+        "Accepts a voice recording (`.m4a`, `.aac`, `.wav`, `.mp3`), transcribes it "
+        "using Whisper, executes the RAG legal pipeline, and returns the legal analysis "
+        "with an audio playback URL for the spoken explanation."
     ),
 )
-async def identify_offense_voice():
+async def identify_offense_voice(
+    file: UploadFile = File(
+        ...,
+        description="Audio voice recording (.m4a from Flutter, .wav, .mp3, etc.)",
+    ),
+    language: Optional[str] = Form(
+        default=None,
+        description="Preferred language ('en' or 'hi'). If omitted, language is auto-detected.",
+    ),
+    filter_act: Optional[str] = Form(
+        default=None,
+        description="Optional filter for specific Indian Act (e.g. 'BNS', 'POCSO', 'IT Act').",
+    ),
+) -> OffenseIdentifyResponse:
     """
-    Voice-based offense identification.
-    STT (Whisper) → RAG chain → TTS (Edge-TTS) → JSON + MP3 URL.
-    To be implemented in Sprint 1.2.
+    Voice-based offense identification:
+    STT (Whisper) → RAG chain (ChromaDB + Gemini) → TTS audio URL.
     """
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Voice endpoint coming in Sprint 1.2 — audio pipeline not built yet.",
+    if not file.filename:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No audio file uploaded or filename is missing.",
+        )
+
+    # Determine file extension for ffmpeg
+    filename_lower = file.filename.lower()
+    suffix = ".m4a"
+    for ext in SUPPORTED_AUDIO_EXTENSIONS:
+        if filename_lower.endswith(ext):
+            suffix = ext
+            break
+
+    try:
+        audio_bytes = await file.read()
+    except Exception as e:
+        logger.error(f"Failed to read uploaded audio bytes: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Failed to read audio file: {str(e)}",
+        )
+
+    if not audio_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded audio file is empty (0 bytes).",
+        )
+
+    if len(audio_bytes) > MAX_AUDIO_SIZE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Audio file exceeds {MAX_AUDIO_SIZE_BYTES // (1024 * 1024)}MB size limit.",
+        )
+
+    # 1. Speech-to-Text via Whisper
+    try:
+        stt = get_stt_service()
+        transcription = stt.transcribe(audio_bytes=audio_bytes, suffix=suffix)
+    except Exception as e:
+        logger.error(f"Voice transcription failed: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Voice transcription failed: {str(e)}",
+        )
+
+    query_text = transcription.text.strip()
+    if not query_text:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No intelligible speech could be detected in the recording. Please speak clearly and try again.",
+        )
+
+    # Choose language: explicit user param > Whisper detected > fallback to "en"
+    chosen_lang = language or transcription.detected_language or "en"
+    if chosen_lang not in ("en", "hi"):
+        chosen_lang = "en"
+
+    logger.info(
+        f"Transcribed voice input | lang={chosen_lang} | "
+        f"text='{query_text[:60]}...'"
     )
+
+    # 2. Run RAG Legal Pipeline
+    try:
+        chain = get_offense_chain()
+        result = await chain.identify(
+            query=query_text,
+            language=chosen_lang,
+            filter_act=filter_act,
+        )
+    except RuntimeError as e:
+        logger.error(f"AI service error during voice analysis: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"AI service error: {str(e)}",
+        )
+    except ValueError as e:
+        logger.error(f"JSON parsing error during voice analysis: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Response parsing error: {str(e)}",
+        )
+    except Exception as e:
+        logger.error(f"Unexpected error in voice offense pipeline: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Unexpected error: {str(e)}",
+        )
+
+    # 3. Attach streamable TTS audio URL for the citizen-friendly response
+    spoken_summary = (
+        f"Offense: {result.primary_offense}. "
+        f"{result.plain_explanation} "
+        f"Recommended Action: {result.recommended_action}"
+    )
+    safe_text = quote(spoken_summary[:1000])
+    result.audio_url = f"/api/v1/audio/synthesize?text={safe_text}&language={chosen_lang}"
+
+    return result
