@@ -159,11 +159,17 @@ class STTService:
                 f"format={suffix}"
             )
 
-            # Run Whisper transcription
+            # Run Whisper transcription with Indian legal context prompt
+            # to avoid mishearing terms like "Section" as "sex".
+            legal_prompt = (
+                "Indian law, Section, BNS, Bharatiya Nyaya Sanhita, BNSS, IPC, "
+                "IT Act, POCSO, FIR, offense, punishment, police complaint."
+            )
             result = model.transcribe(
                 tmp_path,
                 fp16=False,        # fp16 causes issues on CPU — keep False
                 language=None,     # Auto-detect language
+                initial_prompt=legal_prompt,
             )
 
             text          = result.get("text", "").strip()
