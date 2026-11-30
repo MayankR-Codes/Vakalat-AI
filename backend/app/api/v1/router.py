@@ -20,6 +20,7 @@ from fastapi import APIRouter
 
 from .offense import offense_router
 from .audio import audio_router
+from .auth import auth_router
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ROOT API ROUTER
@@ -41,4 +42,11 @@ api_router.include_router(
     audio_router,
     prefix="/audio",
     tags=["Audio"],
+)
+
+# Mount auth & subscription endpoints → /api/v1/auth/...
+api_router.include_router(
+    auth_router,
+    prefix="/auth",
+    tags=["Auth & Subscriptions"],
 )
