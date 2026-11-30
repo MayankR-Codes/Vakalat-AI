@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .api.v1.router import api_router
 from .chains.offense_chains import get_offense_chain
+from .db.database import init_db
 from .models.offense import HealthResponse
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -55,6 +56,8 @@ async def lifespan(app: FastAPI):
     logger.info("=" * 60)
 
     try:
+        logger.info("Initializing database tables...")
+        init_db()
         logger.info("Pre-warming OffenseChain (ChromaDB + Gemini)...")
         chain = get_offense_chain()                  # Initialises singleton
         stats = chain.vector_service.get_collection_stats()
