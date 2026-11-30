@@ -205,8 +205,12 @@ async def identify_offense_voice(
         )
 
     # 3. Attach streamable TTS audio URL for the citizen-friendly response
+    # Frame the user's question suitably before giving the legal response
+    framed_question = query_text.rstrip(".?!")
     spoken_summary = (
-        f"Offense: {result.primary_offense}. "
+        f"Regarding your query: {framed_question}. "
+        f"Based on Indian law, the offense identified is {result.primary_offense} "
+        f"under {result.primary_act}. "
         f"{result.plain_explanation} "
         f"Recommended Action: {result.recommended_action}"
     )
