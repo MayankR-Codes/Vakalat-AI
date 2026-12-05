@@ -52,3 +52,6 @@ DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DATA_DIR / 'vakalat.db'}")
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "vakalat-dev-secret-change-in-production")
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))  # 24 hours
+
+# Testing Mode: bypasses Phase 2 subscription paywall for all authenticated users
+FREE_TESTING_MODE = os.getenv("FREE_TESTING_MODE", "true").strip().lower() == "true"
