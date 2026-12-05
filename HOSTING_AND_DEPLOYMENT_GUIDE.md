@@ -53,6 +53,26 @@ python -c "import secrets; print(secrets.token_hex(32))"
 
 ---
 
+## 2B. Converting Local SQLite (`data/vakalat.db`) to PostgreSQL
+
+If you already have users or quiz history in local SQLite (`data/vakalat.db`) and want to migrate them to PostgreSQL:
+
+1. Ensure dependencies are installed (`psycopg2-binary>=2.9.9` and `sqlalchemy>=2.0.0` in `requirements.txt`).
+2. Set your PostgreSQL `DATABASE_URL` in `.env` (or pass `--target`).
+3. Preview or run the migration script ([`backend/scripts/migrate_sqlite_to_postgres.py`](backend/scripts/migrate_sqlite_to_postgres.py)):
+   ```bash
+   # Preview row counts
+   python backend/scripts/migrate_sqlite_to_postgres.py --dry-run
+
+   # Migrate tables, rows & PostgreSQL ID sequences
+   python backend/scripts/migrate_sqlite_to_postgres.py \
+     --source sqlite:///data/vakalat.db \
+     --target "postgresql://user:password@host:5432/vakalat_db"
+   ```
+   *(Pass `--reset` if you want to truncate existing PostgreSQL rows before copying.)*
+
+---
+
 ## 3. Production `Dockerfile`
 
 Create a `Dockerfile` in the project root (`Vakalat gemini/Dockerfile`):

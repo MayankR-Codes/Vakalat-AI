@@ -10,13 +10,17 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 from ..config import DATABASE_URL
 
-# SQLite requires check_same_thread=False for FastAPI multi-threaded requests
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+# SQLite requires check_same_thread=False; PostgreSQL benefits from pool_recycle
+is_sqlite = DATABASE_URL.startswith("sqlite")
+connect_args = {"check_same_thread": False} if is_sqlite else {}
+engine_kwargs = {"pool_pre_ping": True}
+if not is_sqlite:
+    engine_kwargs["pool_recycle"] = 1800
 
 engine = create_engine(
     DATABASE_URL,
     connect_args=connect_args,
-    pool_pre_ping=True,
+    **engine_kwargs,
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
