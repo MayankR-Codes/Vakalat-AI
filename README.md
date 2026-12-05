@@ -1,656 +1,322 @@
 <div align="center">
 
-# 🏛️ Vakalat AI
+# ⚖️ Vakalat — AI Legal Assistant & Law Tutor for Indian Law
 
-### *Legal Intelligence for Every Citizen*
+**Dual-Engine Legal Intelligence Platform · Grounded in 26 Official Indian Statutes & 12,239+ Bare-Act Vector Chunks**
 
-**A production-ready Python backend that identifies Indian law offenses from text or voice descriptions, built on a Retrieval-Augmented Generation (RAG) pipeline over 26 Indian Acts.**
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115.0-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![Gemini](https://img.shields.io/badge/Google_Gemini-3.5_Flash_Lite-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/)
+[![ChromaDB](https://img.shields.io/badge/ChromaDB-12,239_Chunks-FF6F00?style=for-the-badge)](https://www.trychroma.com/)
+[![Flutter Ready](https://img.shields.io/badge/Flutter-API_Ready-02569B?style=for-the-badge&logo=flutter&logoColor=white)](./FLUTTER_INTEGRATION_GUIDE.md)
 
-<br/>
+*Built for everyday citizens navigating legal emergencies, and for LLB / Judiciary (PCS-J, CLAT PG) aspirants mastering Indian statutes.*
 
-[![Python](https://img.shields.io/badge/Python-3.10.x-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![LangChain](https://img.shields.io/badge/LangChain-0.3.x-1C3C3C?style=for-the-badge)](https://langchain.com)
-[![ChromaDB](https://img.shields.io/badge/ChromaDB-0.6.x-FF6B35?style=for-the-badge)](https://trychroma.com)
-[![Gemini](https://img.shields.io/badge/Gemini-2.5%20Flash-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev)
-
-<br/>
-
-> ⚠️ **Legal Disclaimer:** Vakalat AI is strictly for **educational and informational purposes only**.
-> It does not constitute legal advice. Always consult a qualified legal professional for actual legal matters.
+[Architecture](#-system-architecture) · [How It Works](#-how-it-works-under-the-hood) · [Features](#-core-features) · [Corpus](#-indexed-legal-corpus-26-indian-acts) · [API Reference](#-api-endpoints-reference) · [Future Roadmap](#-future-aspects--roadmap)
 
 </div>
 
 ---
 
-## 📖 Table of Contents
+## 🎯 Vision & Problem Statement
 
-1. [What is Vakalat AI?](#-what-is-vakalat-ai)
-2. [How It Works](#-how-it-works)
-3. [System Architecture](#-system-architecture)
-4. [Indian Acts Coverage](#-indian-acts-coverage)
-5. [Tech Stack](#-tech-stack)
-6. [Project Structure](#-project-structure)
-7. [Getting Started](#-getting-started)
-8. [Environment Variables](#-environment-variables)
-9. [Running the Data Pipeline](#-running-the-data-pipeline)
-10. [Running the Backend Server](#-running-the-backend-server)
-11. [API Reference](#-api-reference)
-12. [Running Tests](#-running-tests)
-13. [Development Roadmap](#-development-roadmap)
-14. [Contributing](#-contributing)
+Legal literacy in India faces three critical barriers:
+1. **The Criminal Code Transition Gap**: With the replacement of **IPC, CrPC, and IEA** by **BNS, BNSS, and BNSA (Bharatiya Sakshya Adhiniyam)**, citizens, lawyers, and police officers struggle to map legacy section numbers (e.g., `IPC 420`, `IPC 302`) to their new equivalents (`BNS 318`, `BNS 103`).
+2. **Language & Accessibility Barriers**: Everyday legal incidents are rarely described in formal English legal jargon—people speak naturally in **Hindi** or mixed **Hinglish** (*"Mere bhai ke saath UPI pe fraud hua hai"*).
+3. **AI Hallucination Risk in Law**: Standard LLMs invent non-existent section numbers and fake punishments. High-stakes legal tools must cite **exact, verifiable bare-act pages** and refuse out-of-domain queries instead of guessing.
 
----
-
-## 🎯 What is Vakalat AI?
-
-Vakalat AI is a **legal AI backend** designed for the Indian legal system. This repository contains the **Python backend only** — the Flutter mobile app frontend lives in a separate repository.
-
-### The Problem
-
-Most Indian citizens do not know which law applies when a crime is committed against them, which sections are relevant, or what the punishment is. Access to this knowledge typically requires a lawyer.
-
-### The Solution
-
-Vakalat AI allows any citizen to describe their situation in plain language (text or voice, in English or Hindi) and instantly receive a structured legal analysis — identifying the offense, the governing Act, specific sections, and statutory punishment — all grounded in actual Indian law text.
-
----
-
-### Version Breakdown
-
-| Version | Product | Who It's For | Access |
-|---------|---------|--------------|--------|
-| **Version 1** | 🔍 **Offense Identifier AI** | General public | Free |
-| **Version 2** | 📚 **Law Tutor & Grader AI** | Law students | Subscription |
-
-**Version 1** — A user describes a real-world situation (e.g., *"Someone hacked into my bank account and transferred money"*). The AI retrieves relevant legal text from its vector database, identifies the applicable offense (e.g., IT Act Section 66C), explains it in plain language, and responds in text and voice.
-
-**Version 2** — A law student asks the AI to explain a legal section. The AI generates 5 quiz questions, the student responds (via text, voice, or a photo of handwritten answers), and the AI grades each answer with detailed feedback.
-
----
-
-## ⚙️ How It Works
-
-Vakalat AI uses a **Retrieval-Augmented Generation (RAG)** pipeline:
-
-```
-User Input (text or voice)
-        │
-        ▼
-[1] Speech-to-Text (Whisper)          ← only for voice input
-        │
-        ▼
-[2] Query the Vector Database
-    ChromaDB searches 12,239+ legal
-    chunks across 26 Indian Acts
-    and returns the top-5 most
-    relevant passages
-        │
-        ▼
-[3] Gemini 2.5 Flash
-    Receives the user query +
-    retrieved legal context and
-    generates a structured response
-    (offense name, sections, punishment,
-    plain explanation, next steps)
-        │
-        ▼
-[4] Text-to-Speech (Edge-TTS)         ← converts response to audio
-        │
-        ▼
-JSON Response + MP3 Audio
-```
-
-This approach ensures that every response is **grounded in actual Indian law text**, not hallucinated by the language model.
+**Vakalat** solves all three by combining a **Retrieval-Augmented Generation (RAG)** pipeline over **26 official bare-act PDFs**, a bidirectional **Old Law ↔ New Law Mapper**, a **Cross-Lingual Voice Pipeline** (`en`, `hi`, `hinglish`), **Verified-Only Citation Extraction**, and a strict **Judicial IRAC Coach** for law students.
 
 ---
 
 ## 🏗️ System Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                   Flutter Mobile App (Separate Repo)                    │
-│                                                                         │
-│    Text Input Box              Voice Recorder Button                    │
-│    (user types situation)      (user speaks in English/Hindi)           │
-└──────────────────┬─────────────────────────┬───────────────────────────┘
-                   │                         │
-                   │ POST /offense/identify  │ POST /audio/transcribe
-                   │ application/json        │ multipart/form-data
-                   ▼                         ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                     FASTAPI BACKEND (Python 3.10)                       │
-│                                                                         │
-│   ┌─────────────────────────┐    ┌──────────────────────────────────┐   │
-│   │   API Routers + CORS    │    │      Whisper STT Engine          │   │
-│   │   (Pydantic v2 schemas) │    │   (audio → transcribed text)     │   │
-│   └────────────┬────────────┘    └─────────────────┬────────────────┘   │
-│                │                                   │                    │
-│                └──────────────────┬────────────────┘                    │
-│                                   ▼                                     │
-│                    ┌──────────────────────────┐                         │
-│                    │  LangChain RAG Controller │                         │
-│                    └──────────────┬───────────┘                         │
-│                                   │                                     │
-│              ┌────────────────────┴──────────────────────┐              │
-│              ▼                                           ▼              │
-│   ┌──────────────────────┐                  ┌───────────────────────┐   │
-│   │  ChromaDB Retriever  │                  │ Google Gemini 2.5 Flash│  │
-│   │  12,239+ chunks from │ ───── context ──▶│  Legal Classification │   │
-│   │  26 Indian Acts      │                  │  & Response Generator │   │
-│   └──────────────────────┘                  └──────────┬────────────┘   │
-│                                                        │                │
-│                                            ┌───────────▼────────────┐   │
-│                                            │   Edge-TTS Engine      │   │
-│                                            │   (text → MP3 audio)   │   │
-│                                            └───────────┬────────────┘   │
-└────────────────────────────────────────────────────────┼────────────────┘
-                                                         │
-                    ┌────────────────────────────────────┴────────────────┐
-                    ▼                                                      ▼
-        Structured JSON Response                           Streamable MP3 Audio
-        (offense, sections, punishment,                    (Indian English / Hindi
-         explanation, recommended action)                   voice response)
+Vakalat is built as a clean, stateless **FastAPI REST Backend** designed for mobile integration (Flutter / iOS / Android), backed by local vector search, SQL persistence, and multimodal AI services.
+
+```mermaid
+flowchart TD
+    Client["📱 Flutter Mobile App (Client)"] -->|"HTTPS / JSON / Multipart"| Gateway["⚡ FastAPI API Gateway (uvicorn)"]
+
+    Gateway --> Auth["🔐 JWT Auth & Paywall Guard (HS256 / bcrypt)"]
+    Auth --> DB[("🗄️ SQLite / PostgreSQL (User, QuizSession, QuizAttempt)")]
+
+    Gateway --> Engine1["🛡️ Model 1: Public Offense Identifier"]
+    Gateway --> Engine2["🎓 Model 2: Paid Law Tutor & Exam Coach"]
+    Gateway --> Audio["🎙️ Audio Pipeline (Whisper STT + Edge-TTS)"]
+
+    Engine1 --> LangCheck{"Query in Hindi / Hinglish?"}
+    Engine2 --> LangCheck
+    LangCheck -->|"Yes"| Translate["🌐 Gemini Query Translator (to Formal English Legal Terms)"]
+    LangCheck -->|"No (en)"| Retriever["🔍 Hybrid Bare-Act Retriever"]
+    Translate --> Retriever
+
+    Engine2 --> ExactMatch["🎯 Exact Section & Act Filter (ChromaDB where_document)"]
+    ExactMatch --> Retriever
+    Retriever --> Chroma[("📚 ChromaDB Vector Store (12,239 Chunks · all-MiniLM-L6-v2)")]
+
+    Chroma -->|"Top-K Chunks + Page Metadata"| Guard["🚧 Strict Domain Guardrail Check"]
+    Guard -->|"Out-of-Domain"| Refusal["⛔ Structured Non-Legal Refusal"]
+    Guard -->|"Grounded Context"| LLM["🧠 Gemini 3.5 Flash Lite Reasoning Engine"]
+
+    LLM --> Mapper["🔄 Bidirectional Law Mapper (IPC/CrPC/IEA ↔ BNS/BNSS/BNSA)"]
+    LLM --> Citations["📌 Verified-Only Citation Builder (Exact PDF Snippets)"]
+    Engine2 --> Vision["👁️ Gemini Vision OCR (Handwritten / PDF Answer Sheets)"]
+
+    Mapper --> Response["📦 Structured JSON + Optional Base64 MP3 Audio"]
+    Citations --> Response
+    Vision --> LLM
+    Audio --> Response
 ```
 
 ---
 
-## 📚 Indian Acts Coverage
+## ⚙️ How It Works Under the Hood
 
-The RAG vector database is built over **26 Indian Law Acts**, covering criminal, civil, corporate, taxation, cyber, and environmental law:
+### 1. Dual-Stage Cross-Lingual RAG (`en`, `hi`, `hinglish`)
+Because the vector embeddings (`all-MiniLM-L6-v2`) operate in English vector space over English bare-act PDFs, raw Hindi or Hinglish queries would lose semantic similarity against statutory text.
+- **Step 1 (Query Normalization)**: If the user selects `hi` or `hinglish` (or speaks mixed Hinglish like *"kisi ne mere dost ka phone chheen liya"*), Gemini translates the intent into crisp English legal concepts (e.g., *"robbery, theft, snatching of mobile phone under BNS"*).
+- **Step 2 (Vector + Metadata Retrieval)**: ChromaDB retrieves the most relevant chunks alongside exact source file names and PDF page numbers.
+- **Step 3 (Localized Generation & Voice)**: Gemini generates the structured legal response in the user's requested language (`en`, `hi`, or natural `hinglish`), and **Edge-TTS** synthesizes natural Indian-accented audio (`en-IN-NeerjaNeural`, `hi-IN-SwaraNeural`, or `en-IN-NeerjaExpressiveNeural`).
 
-| # | Act | Year | Domain |
-|---|-----|------|--------|
-| 1 | Bharatiya Nyaya Sanhita (BNS) | 2023 | Criminal Law (replaces IPC) |
-| 2 | Bharatiya Nagarik Suraksha Sanhita (BNSS) | 2023 | Criminal Procedure (replaces CrPC) |
-| 3 | Bharatiya Sakshya Adhiniyam (BNSA) | 2023 | Evidence (replaces Indian Evidence Act) |
-| 4 | Constitution of India | — | Constitutional Law |
-| 5 | Information Technology (IT) Act | 2000 | Cyber Law |
-| 6 | POCSO Act | 2012 | Child Protection |
-| 7 | NDPS Act | 1985 | Narcotics & Drugs |
-| 8 | Protection of Women from Domestic Violence Act | 2005 | Family / Women's Rights |
-| 9 | Dowry Prohibition Act | 1961 | Family Law |
-| 10 | Companies Act | 2013 | Corporate Law |
-| 11 | Indian Contract Act | 1872 | Civil / Contract Law |
-| 12 | Prevention of Corruption Act | 1988 | Anti-Corruption |
-| 13 | Prevention of Money Laundering Act | 2002 | Financial Crime |
-| 14 | Income Tax Act | 1961 | Taxation |
-| 15 | CGST Act | 2017 | GST / Indirect Tax |
-| 16 | Consumer Protection Act | 2019 | Consumer Rights |
-| 17 | Motor Vehicle Act | 1988 | Traffic & Road Safety |
-| 18 | Arms Act | 1959 | Weapons |
-| 19 | Wildlife Protection Act | 1972 | Environmental Law |
-| 20 | Environment (Protection) Act | 1986 | Environmental Law |
-| 21 | Copyright Act | 1957 | Intellectual Property |
-| 22 | Trade Marks Act | 1999 | Intellectual Property |
-| 23 | SC & ST (Prevention of Atrocities) Act | 1989 | Social Justice |
-| 24 | Care and Protection of Children Act | — | Child Welfare |
-| 25 | Digital Personal Data Protection Act | 2023 | Data Privacy |
-| 26 | Disaster Management Act | 2005 | Emergency Law |
+### 2. Exact Section Matching (Zero Section Confusion)
+In standard semantic search, searching `"Section 304 BNS"` can accidentally rank chunks that mention `"304"` tangentially alongside unrelated sections.
+- Vakalat parses explicit **Section/Article numbers** and **Act names** from the user's Law Tutor query and runs a targeted ChromaDB `where_document` filter (`$contains`) first, guaranteeing that exact bare-act provisions are injected at the top of the prompt context before semantic fallback fills supporting context.
 
----
+### 3. Bidirectional Old Law ↔ New Law Mapper
+Maintains an indexed statutory crosswalk dictionary in `backend/app/services/law_mapper.py` covering major provisions across:
+- **IPC (1860) ↔ BNS (2023)** (e.g., `IPC 420 ↔ BNS 318` Cheating, `IPC 302 ↔ BNS 103` Murder, `IPC 376 ↔ BNS 64` Rape, `IPC 498A ↔ BNS 85` Cruelty)
+- **CrPC (1973) ↔ BNSS (2023)** (e.g., `CrPC 154 ↔ BNSS 173` FIR, `CrPC 438 ↔ BNSS 482` Anticipatory Bail)
+- **IEA (1872) ↔ BNSA (2023)** (e.g., `IEA 65B ↔ BNSA 63` Electronic Evidence Admissibility)
 
-## 📦 Tech Stack
+Automatically enriches both **Offense Identifier** and **Law Tutor** outputs with side-by-side legacy and new statutory badges, plus exposes a dedicated instant lookup endpoint (`/api/v1/offense/law-map`).
 
-### Phase 0 — Data Pipeline
+### 4. Verified-Only Citation Highlighter
+To eliminate blind trust in AI citations:
+- Every response includes both human-readable citation strings and a structured `citation_details` array.
+- Each entry in `citation_details` contains the **exact Act name**, **PDF page number**, and the **verbatim retrieved bare-act snippet** from ChromaDB—enabling the Flutter app to render tappable citation pills that open a proof modal showing the original statutory paragraph.
 
-| Library | Version | Purpose |
-|---------|---------|---------|
-| **pymupdf (fitz)** | `1.25.3` | Extracts and cleans text from Indian Law PDFs |
-| **langchain** | `0.3.25` | Core LangChain framework for building AI chains |
-| **langchain-community** | `0.3.24` | ChromaDB integration with LangChain |
-| **sentence-transformers** | `3.3.1` | Local embedding model (`all-MiniLM-L6-v2`) for offline use |
-| **chromadb** | `0.6.3` | Persistent vector database for storing 12,239+ legal chunks |
-| **google-generativeai** | `0.8.5` | Google Gemini SDK (used for Gemini embeddings option) |
-| **python-dotenv** | `1.1.0` | Loads `.env` configuration files |
+### 5. Strict Domain Guardrails
+Vakalat is strictly scoped to **Indian Law**. If a user asks an off-topic technical, coding, cooking, or general trivia question (e.g., *"what is RAG and prompt engineering"*), the pipeline refuses cleanly with a structured out-of-scope response rather than hallucinating an unrelated Act or forced legal analogy.
 
-### Phase 1 — Offense Identifier AI
-
-| Library | Version | Purpose |
-|---------|---------|---------|
-| **fastapi** | `0.115.0` | High-performance REST API framework |
-| **uvicorn[standard]** | `0.34.0` | ASGI server to run FastAPI |
-| **python-multipart** | `0.0.20` | Enables audio/file uploads via multipart form data |
-| **langchain-google-genai** | `2.1.0` | LangChain integration with Google Gemini |
-| **langchain-core** | `0.3.0` | LangChain core abstractions (prompts, chains, parsers) |
-| **openai-whisper** | `20240930` | OpenAI's open-source local speech-to-text model |
-| **edge-tts** | `7.0.0` | Microsoft Edge TTS — natural Hindi & Indian English voices |
-
-> **System Dependency:** `ffmpeg` must be installed separately for Whisper to decode mobile audio formats (`.m4a`, `.aac`).
+### 6. Judicial IRAC Answer Coach & Handwritten OCR Grading
+Built to grade law school and judiciary exam answers like a strict High Court / PCS-J examiner:
+- Grades answers out of **10.0 marks** across the four IRAC pillars:
+  - **I — Issue Identification** (`2.0` marks)
+  - **R — Rule / Statutory & Case Law Authority** (`3.0` marks)
+  - **A — Application to Facts** (`3.5` marks)
+  - **C — Conclusion & Legal Relief** (`1.5` marks)
+- Penalizes missing section numbers, vague assertions, and skipped counter-arguments, returning concrete **missing elements**, **examiner remarks**, and a **model distinction-grade IRAC rewrite**.
+- Supports **uploadable handwritten answer sheets or PDFs** (`/irac-coach-file`, `/quiz/grade-file`) using **Gemini Vision OCR** to transcribe handwriting before grading.
 
 ---
 
-## 🗂️ Project Structure
+## ✨ Core Features
 
-```
-Vakalat AI/                          ← Project Root
-│
-├── backend/                         ← FastAPI Python Application
+| Module | Access | Key Capabilities |
+| :--- | :--- | :--- |
+| **🛡️ Offense Identifier** | Public | Plain-language or voice incident analysis, offense classification, severity/bailable/cognizable metadata, recommended action steps, Old ↔ New law mapping, verified bare-act citations, confidence score, and Hinglish/Hindi/English support. |
+| **🎓 Law Tutor & Tag Search** | Protected (`is_subscribed`) | Deep-dive statutory tutoring supporting 6 instant study modes: `\full`, `\summary`, `\points`, `\quotes` (verbatim Act quotes), `\example` (practical illustration), and `\punishment`. |
+| **📝 AI 50-Mark Quiz Engine** | Protected (`is_subscribed`) | Dynamic 5-question subjective scenario tests (10 marks each = 50 total), strict AI grading, handwritten answer sheet OCR grading, and persisted attempt history in SQL. |
+| **🏛️ IRAC Answer Coach** | Protected (`is_subscribed`) | Strict pillar-by-pillar judicial grading (`Issue 2.0`, `Rule 3.0`, `Application 3.5`, `Conclusion 1.5`) with examiner feedback, weakness diagnosis, and model answer rewrites from text, photo, or PDF. |
+| **🎙️ Voice & Audio Suite** | Public / Integrated | Offline speech-to-text transcription via OpenAI Whisper and natural Indian neural speech synthesis via Microsoft Edge-TTS. |
+| **🔐 Auth & Subscription Gate** | Public / Protected | JWT (`HS256`) registration/login, bcrypt password hashing, user subscription management, and a `FREE_TESTING_MODE` bypass flag for development. |
+
+---
+
+## 🛠️ Tech Stack & Models
+
+| Layer | Technology / Model | Purpose |
+| :--- | :--- | :--- |
+| **API Framework** | `FastAPI 0.115.0` + `Uvicorn 0.34.0` | High-performance async REST API with OpenAPI/Swagger docs |
+| **LLM & Vision OCR** | `Google Gemini 3.5 Flash Lite` (`langchain-google-genai`) | Cross-lingual query translation, grounded legal reasoning, strict IRAC/quiz grading, handwritten answer OCR |
+| **Embeddings** | `all-MiniLM-L6-v2` (`sentence-transformers 3.3.1`) | Local CPU/GPU dense embeddings with zero per-token embedding cost |
+| **Vector Database** | `ChromaDB 0.6.3` | Persistent HNSW vector index over `12,239` statutory bare-act chunks (`indian_laws` collection) |
+| **Speech-to-Text** | `OpenAI Whisper 20240930` | Multi-format audio transcription (`mp3`, `wav`, `m4a`, `ogg`, `webm`) |
+| **Text-to-Speech** | `Edge-TTS 7.3.1` | High-clarity Indian neural voices (`en-IN-NeerjaNeural`, `hi-IN-SwaraNeural`, `en-IN-NeerjaExpressiveNeural`) |
+| **Relational DB & ORM** | `SQLAlchemy >= 2.0` (SQLite default / PostgreSQL ready) | User accounts, subscription status, quiz sessions, and grading history |
+| **Authentication** | `PyJWT >= 2.10` + `bcrypt >= 4.0` | Stateless `HS256` bearer tokens + salted password hashing |
+
+---
+
+## 📚 Indexed Legal Corpus (26 Indian Acts)
+
+All PDFs stored in `data/Acts/` are ingested, cleaned, page-tagged, and chunked into **12,239 vector chunks**:
+
+<details>
+<summary><b>Click to view all 26 indexed Indian Statutes</b></summary>
+
+1. **Bharatiya Nyaya Sanhita (BNS), 2023** (`BNS.pdf`)
+2. **Bharatiya Nagarik Suraksha Sanhita (BNSS), 2023** (`BNSS.pdf`)
+3. **Bharatiya Sakshya Adhiniyam (BNSA), 2023** (`BNSA.pdf`)
+4. **Constitution of India** (`Constitution of india.pdf`)
+5. **Information Technology Act, 2000** (`IT ACT.pdf`)
+6. **Digital Personal Data Protection Act, 2023** (`Digital Personal Data Protection Act.pdf`)
+7. **Indian Contract Act, 1872** (`THE INDIAN CONTRACT ACT,.pdf`)
+8. **Companies Act, 2013** (`Companies Act.pdf`)
+9. **Central Goods and Services Tax (CGST) Act** (`CGST Act.pdf`)
+10. **Income Tax Act** (`Income Tax Act.pdf`)
+11. **Consumer Protection Act** (`Consumer protection act.pdf`)
+12. **Copyright Act** (`Copyright Act.pdf`)
+13. **Trade Marks Act** (`The Trade Marks Act.pdf`)
+14. **Prevention of Money Laundering Act (PMLA)** (`Prevention of Money Laundering Act.pdf`)
+15. **Prevention of Corruption Act** (`THE PREVENTION OF CORRUPTION ACT,.pdf`)
+16. **Narcotic Drugs and Psychotropic Substances (NDPS) Act** (`NDPS ACT.pdf`)
+17. **Arms Act** (`ARMS ACT.pdf`)
+18. **Motor Vehicles Act** (`MOTOR VEHICLE ACT.pdf`)
+19. **POCSO Act (Protection of Children from Sexual Offences)** (`POCSO ACT.pdf`)
+20. **Juvenile Justice (Care and Protection of Children) Act** (`CARE AND PROTECTION OF CHILDREN ACT.pdf`)
+21. **Protection of Women from Domestic Violence Act, 2005** (`protection_of_women_from_domestic_violence_act,_2005.pdf`)
+22. **Dowry Prohibition Act** (`DOWRY PROHIBITION ACT.pdf`)
+23. **Scheduled Castes and Scheduled Tribes (Prevention of Atrocities) Act** (`The SC And The ST.pdf`)
+24. **Environment (Protection) Act, 1986** (`Environment (Protection) Act, 1986.pdf`)
+25. **Wild Life (Protection) Act** (`Wildlife Protection Act.pdf`)
+26. **Disaster Management Act** (`The Disaster Management Act.pdf`)
+
+</details>
+
+---
+
+## 🔌 API Endpoints Reference
+
+Interactive Swagger UI is automatically served at `GET /docs` and ReDoc at `GET /redoc`.
+
+| Group | Method & Path | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| **System** | `GET /` | Public | API service metadata & documentation links |
+| **System** | `GET /health` | Public | Health check reporting indexed ChromaDB chunk count |
+| **Auth** | `POST /api/v1/auth/register` | Public | Register a new account and receive a JWT access token |
+| **Auth** | `POST /api/v1/auth/login` | Public | Authenticate with email/password for a JWT token |
+| **Auth** | `GET /api/v1/auth/me` | Bearer | Fetch current user profile & subscription status |
+| **Auth** | `POST /api/v1/auth/subscribe` | Bearer | Activate subscription plan (`FREE_TESTING_MODE` or upgrade flow) |
+| **Auth** | `GET /api/v1/auth/tutor-access-check` | Bearer | Verify whether current user has access to paid Law Tutor modules |
+| **Offense** | `POST /api/v1/offense/identify` | Public | Analyze incident text, return applicable laws, Old↔New mapping & citations |
+| **Offense** | `POST /api/v1/offense/identify-voice` | Public | Multipart audio upload → Whisper STT → Offense analysis + optional TTS MP3 |
+| **Offense** | `GET /api/v1/offense/law-map` | Public | Instant IPC/CrPC/IEA ↔ BNS/BNSS/BNSA crosswalk lookup (`?query=...`) |
+| **Audio** | `POST /api/v1/audio/transcribe` | Public | Transcribe uploaded audio file to text using Whisper |
+| **Audio** | `POST /api/v1/audio/synthesize` | Public | Generate spoken MP3 stream from text (`en`, `hi`, `hinglish`) |
+| **Audio** | `GET /api/v1/audio/synthesize` | Public | GET convenience wrapper for streaming TTS audio |
+| **Audio** | `GET /api/v1/audio/voices` | Public | List supported Edge-TTS neural voice IDs |
+| **Tutor** | `POST /api/v1/tutor/explain` | Subscribed | Statutory Q&A supporting tags (`\summary`, `\points`, `\quotes`, `\example`, `\punishment`, `\full`) |
+| **Tutor** | `POST /api/v1/tutor/quiz/generate` | Subscribed | Generate a 5-question, 50-mark scenario-based legal exam |
+| **Tutor** | `POST /api/v1/tutor/quiz/grade` | Subscribed | Grade typed quiz answers (50 marks total) & persist to history |
+| **Tutor** | `POST /api/v1/tutor/quiz/grade-file` | Subscribed | OCR + grade uploaded handwritten images/PDFs for a quiz session |
+| **Tutor** | `GET /api/v1/tutor/quiz/history` | Subscribed | Retrieve user's past quiz sessions and scores |
+| **Tutor** | `POST /api/v1/tutor/irac-coach` | Subscribed | Strict judicial IRAC grading (Issue/Rule/Application/Conclusion) on text |
+| **Tutor** | `POST /api/v1/tutor/irac-coach-file` | Subscribed | Strict judicial IRAC grading on uploaded handwritten images/PDFs via Vision OCR |
+
+---
+
+## 📁 Project Structure
+
+```text
+Vakalat gemini/
+├── backend/
 │   ├── app/
-│   │   ├── __init__.py
-│   │   ├── main.py                  ← FastAPI app + CORS middleware       [Phase 1]
-│   │   ├── config.py                ← Centralised config (paths, keys, settings)
-│   │   │
-│   │   ├── models/                  ← Pydantic v2 data schemas            [Phase 1]
-│   │   │   ├── __init__.py
-│   │   │   └── offense.py           ← Request & response models
-│   │   │
-│   │   ├── prompts/                 ← LLM system prompts                  [Phase 1]
-│   │   │   ├── __init__.py
-│   │   │   └── offense_prompts.py   ← Indian legal expert system prompt
-│   │   │
-│   │   ├── chains/                  ← LangChain AI chains                 [Phase 1]
-│   │   │   ├── __init__.py
-│   │   │   └── offense_chain.py     ← RAG chain: query → retrieve → Gemini
-│   │   │
-│   │   ├── services/                ← Business logic services
-│   │   │   ├── __init__.py
-│   │   │   ├── vector_store.py      ← ChromaDB: add, search, stats, reset ✅
-│   │   │   ├── stt_service.py       ← Whisper speech-to-text              [Phase 1]
-│   │   │   └── tts_service.py       ← Edge-TTS text-to-speech             [Phase 1]
-│   │   │
-│   │   ├── api/                     ← API route handlers                  [Phase 1]
+│   │   ├── main.py                  # FastAPI entry point, CORS, DB & ChromaDB lifespan warmup
+│   │   ├── config.py                # Env settings, model IDs, JWT, paywall toggle
+│   │   ├── api/
+│   │   │   ├── deps.py              # JWT & subscription dependency guards
 │   │   │   └── v1/
-│   │   │       ├── __init__.py
-│   │   │       ├── router.py        ← Central router (mounts all sub-routers)
-│   │   │       ├── offense.py       ← POST /offense/identify endpoints
-│   │   │       └── audio.py         ← POST /audio/transcribe & /synthesize
-│   │   │
-│   │   └── utils/                   ← Reusable utility modules
-│   │       ├── __init__.py
-│   │       ├── pdf_processor.py     ← PDF → clean text → LangChain chunks  ✅
-│   │       └── embeddings.py        ← Gemini / local embedding selector    ✅
-│   │
+│   │   │       ├── router.py        # Aggregates all v1 routers
+│   │   │       ├── auth.py          # Auth & subscription endpoints
+│   │   │       ├── offense.py       # Offense identifier, voice pipeline & law mapper
+│   │   │       ├── audio.py         # Whisper STT & Edge-TTS synthesis
+│   │   │       └── tutor.py         # Law Tutor, 50-mark Quiz, OCR & IRAC Coach
+│   │   ├── chains/
+│   │   │   ├── offense_chains.py    # Cross-lingual RAG + domain guardrail + citations
+│   │   │   ├── tutor_chain.py       # Tag-aware exact-section retriever & explainer
+│   │   │   └── quiz_chain.py        # Quiz generator, strict grader & IRAC judge
+│   │   ├── db/
+│   │   │   └── database.py          # SQLAlchemy engine, sessions & init_db()
+│   │   ├── models/                  # Pydantic v2 schemas & SQLAlchemy ORM models
+│   │   ├── prompts/                 # Engineered system & grading prompts
+│   │   ├── services/                # law_mapper, stt, tts, ocr, auth & vector_store
+│   │   └── utils/                   # Local embedding wrapper & PDF chunker
 │   ├── scripts/
-│   │   └── ingest_pdfs.py           ← One-time PDF ingestion pipeline      ✅
-│   │
-│   └── tests/
-│       ├── test_retrieval.py        ← ChromaDB retrieval accuracy tests    ✅
-│       ├── test_offense_chain.py    ← 20+ offense ID scenario tests        [Phase 1]
-│       └── test_audio_pipeline.py   ← STT + TTS integration tests          [Phase 1]
-│
+│   │   └── ingest_pdfs.py           # CLI pipeline to parse data/Acts/*.pdf into ChromaDB
+│   └── tests/                       # Verification suites for retrieval, accuracy & audio
 ├── data/
-│   ├── Acts/                        ← 26 Indian Law PDFs                   ✅
-│   ├── chroma_db/                   ← ChromaDB persistent vector store     ✅
-│   └── chunks/                      ← Processed chunk JSON files           ✅
-│
-├── check_data.py                    ← PDF analysis & Gemini cost estimator ✅
-├── requirements.txt                 ← All Python dependencies
-├── .env                             ← Local environment variables (git-ignored)
-├── .env.example                     ← Environment variable template
-├── .gitignore
-├── ROADMAP.md                       ← Full sprint-by-sprint project roadmap
-└── PHASE_1_GUIDE.md                 ← Detailed Phase 1 implementation guide
-```
-
-> **Legend:** ✅ Built & working &nbsp;|&nbsp; `[Phase 1]` To be built next
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-Before you begin, make sure the following are installed on your system:
-
-| Requirement | Version | Notes |
-|-------------|---------|-------|
-| **Python** | `3.10.x` | Strictly 3.10 — required for Whisper + PyTorch compatibility |
-| **Git** | Any | For cloning the repository |
-| **ffmpeg** | Any | Required by Whisper to decode mobile audio formats |
-
-#### Install ffmpeg (Windows)
-```bash
-winget install ffmpeg
-
-# Verify the installation
-ffmpeg -version
-```
-
-#### Install ffmpeg (macOS)
-```bash
-brew install ffmpeg
+│   ├── Acts/                        # 26 official Indian Act PDFs
+│   ├── chroma_db/                   # Local persisted Chroma vector index (gitignored)
+│   └── vakalat.db                   # Local SQLite database (gitignored)
+├── FLUTTER_INTEGRATION_GUIDE.md     # Complete Flutter Dio client, models & UI integration blueprint
+├── HOSTING_AND_DEPLOYMENT_GUIDE.md  # Cloud VPS / Docker / Render / Railway hosting & production guide
+├── requirements.txt                 # Python dependencies
+├── .env.example                     # Required environment variables template
+└── README.md                        # Project overview & documentation
 ```
 
 ---
 
-### Step 1 — Clone the Repository
+## 🚀 Quickstart (Local Development)
 
+### 1. Prerequisites
+- Python **3.10+**
+- **FFmpeg** installed and on your system `PATH` (required by OpenAI Whisper for audio decoding)
+- A **Google Gemini API Key**
+
+### 2. Setup Environment & Dependencies
 ```bash
-git clone <your-repo-url>
-cd "Vakalat AI"
-```
+# Clone repository and create virtual environment
+python -m venv .venv
 
----
+# Windows (PowerShell)
+.\.venv\Scripts\Activate.ps1
+# Linux / macOS
+# source .venv/bin/activate
 
-### Step 2 — Create a Virtual Environment
-
-```bash
-python -m venv venv
-```
-
-Activate the virtual environment:
-
-```bash
-# Windows
-venv\Scripts\activate
-
-# macOS / Linux
-source venv/bin/activate
-```
-
-You should see `(venv)` in your terminal prompt.
-
----
-
-### Step 3 — Install Dependencies
-
-```bash
 pip install -r requirements.txt
 ```
 
-> **Note:** Installing `openai-whisper` will also download PyTorch (~500MB) on first run. This is a one-time download. `sentence-transformers` will download the `all-MiniLM-L6-v2` model (~80MB) on first use.
-
----
-
-## 🔑 Environment Variables
-
-Copy the template and configure your values:
-
-```bash
-cp .env.example .env
-```
-
-Open `.env` and fill in the following:
-
+Create a `.env` file from `.env.example`:
 ```env
-# ──────────────────────────────────────────────────────────────
-# REQUIRED
-# ──────────────────────────────────────────────────────────────
-
-# Your Google Gemini API key
-# Get one free at: https://aistudio.google.com/apikey
 GOOGLE_API_KEY=your_gemini_api_key_here
-
-# ──────────────────────────────────────────────────────────────
-# OPTIONAL (defaults shown below)
-# ──────────────────────────────────────────────────────────────
-
-# Embedding provider: "gemini" (better quality) or "local" (offline, free, fast)
-# Use "local" if you don't want to spend Gemini API quota on embeddings
-EMBEDDING_PROVIDER=local
-
-# ChromaDB settings
-CHROMA_PERSIST_DIR=data/chroma_db
-CHROMA_COLLECTION_NAME=indian_laws
-
-# Chunking settings for the PDF pipeline
-CHUNK_SIZE=1000
-CHUNK_OVERLAP=200
+JWT_SECRET_KEY=replace_with_a_long_random_hex_secret
+FREE_TESTING_MODE=True
 ```
 
----
-
-## 🗄️ Running the Data Pipeline
-
-> **This is a one-time setup step.** The pipeline reads all 26 PDFs, chunks them, generates embeddings, and stores them in ChromaDB. Once done, the `data/chroma_db/` folder persists the database — you never need to run this again unless you add new PDFs.
-
-### Step 1 — Verify Your PDFs
-
-Make sure all 26 PDF files are inside `data/Acts/`. You can run a quick analysis:
-
-```bash
-python check_data.py
-```
-
-This will print a report of all PDFs — page count, character count, estimated chunks, and whether Gemini's free tier is sufficient for your data.
-
-### Step 2 — Run the Ingestion Pipeline
-
+### 3. Ingest Legal PDFs (Automatic on First Boot or Manual)
+If `data/chroma_db/` is missing (such as on a fresh cloud deploy or fresh clone), FastAPI automatically indexes `data/Acts/*.pdf` once on startup when `AUTO_INGEST_ON_EMPTY=true`. To pre-build it manually:
 ```bash
 python backend/scripts/ingest_pdfs.py
 ```
 
-**What this does:**
-1. Scans all 26 PDF files in `data/Acts/`
-2. Extracts and cleans text using PyMuPDF (handles complex legal formatting)
-3. Splits text into overlapping chunks (1000 chars, 200 overlap) with metadata (Act name, page range)
-4. Generates vector embeddings using your configured provider (Gemini or local)
-5. Stores all vectors in ChromaDB at `data/chroma_db/`
-6. Saves chunk JSON files to `data/chunks/` for inspection
-7. Runs a smoke test query to verify retrieval is working
-
-**Optional flags:**
-
+### 4. Start the API Server
 ```bash
-# Reset the ChromaDB collection before re-ingesting (use if you want a clean slate)
-python backend/scripts/ingest_pdfs.py --reset
-
-# Use a smaller batch size if you hit memory issues
-python backend/scripts/ingest_pdfs.py --batch-size 50
-
-# Skip saving chunk JSON files (faster, saves disk space)
-python backend/scripts/ingest_pdfs.py --no-save-chunks
+uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
-
-**Expected output:**
-```
-================================================================================
-VAKALAT AI -- DATA INGESTION PIPELINE (PHASE 0)
-================================================================================
-Found 26 Act PDFs to process.
-
-[ 1/26] [OK] Arms ACT                                  | 144 pages |  364 chunks | 3.12s
-[ 2/26] [OK] BNS                                       | 232 pages |  618 chunks | 5.47s
-...
-[ 26/26] [OK] Wildlife Protection Act                  | 187 pages |  354 chunks | 3.89s
-
-Total Chunks Extracted: 12,239
-Generating embeddings & indexing into ChromaDB...
-[OK] Embeddings indexed in 142.30 seconds.
-
-ChromaDB Documents: 12,239
-Pipeline execution finished successfully!
-```
+Verify the server at `http://localhost:8000/health` and explore all endpoints at `http://localhost:8000/docs`.
 
 ---
 
-## 🖥️ Running the Backend Server
+## 📱 Mobile & Cloud Documentation
 
-Once the data pipeline is complete and your `.env` is configured, start the API server:
-
-```bash
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-| Flag | Purpose |
-|------|---------|
-| `--reload` | Auto-restarts the server when you save code changes (dev only) |
-| `--host 0.0.0.0` | Makes the server accessible from other devices on your network (required for Flutter on real devices) |
-| `--port 8000` | Port to run on |
-
-Once running, open your browser:
-
-| URL | Purpose |
-|-----|---------|
-| `http://localhost:8000/health` | Health check — should return `{"status": "healthy"}` |
-| `http://localhost:8000/docs` | Interactive Swagger UI — test all endpoints in the browser |
-| `http://localhost:8000/redoc` | ReDoc API documentation |
+- **For Flutter Developers**: See [FLUTTER_INTEGRATION_GUIDE.md](./FLUTTER_INTEGRATION_GUIDE.md) for base URL configuration (Android Emulator / iOS Simulator / Physical Device), `Dio` auth interceptors, multipart audio/answer-sheet uploads, modal citation sheets, and full Dart JSON models.
+- **For DevOps / Production Hosting**: See [HOSTING_AND_DEPLOYMENT_GUIDE.md](./HOSTING_AND_DEPLOYMENT_GUIDE.md) for deploying independently on a VPS (Ubuntu + Nginx + HTTPS + Systemd), Docker containers, PostgreSQL migration, FFmpeg installation, and disabling `FREE_TESTING_MODE` with real Razorpay/RevenueCat subscription validation.
 
 ---
 
-## 🔌 API Reference
+## 🔮 Future Aspects & Roadmap
 
-### Endpoints Overview
+Vakalat's modular RAG and FastAPI architecture makes it ready to evolve from a dual-model assistant into a complete legal-tech ecosystem:
 
-| Method | Endpoint | Content-Type | Description |
-|--------|----------|--------------|-------------|
-| `GET` | `/health` | — | Server health check |
-| `POST` | `/api/v1/offense/identify` | `application/json` | Text description → legal offense JSON |
-| `POST` | `/api/v1/offense/identify-voice` | `multipart/form-data` | Voice file → legal offense JSON + audio |
-| `POST` | `/api/v1/audio/transcribe` | `multipart/form-data` | Voice file → transcribed text |
-| `POST` | `/api/v1/audio/synthesize` | `application/x-www-form-urlencoded` | Text → streamable MP3 audio |
+### Phase 3 — Citizen Action & Emergency Empowerment
+- **📄 One-Click FIR / Complaint Draft Generator**: Automatically compile verified incident facts, offender details, and mapped BNS/BNSS sections into a printable, police-station-ready PDF complaint draft or cybercrime portal (`cybercrime.gov.in`) submission summary.
+- **🆘 Context-Aware SOS & Helpline Routing**: Automatically attach instant tap-to-call cards based on detected offense category (`112` Emergency, `1930` Cyber Fraud Helpline, `181` Women's Helpline, `1098` Childline, `15100` NALSA Free Legal Aid).
+- **📑 Legal Notice & Rent/Employment Contract Analyzer**: Upload scanned contracts, eviction notices, or loan agreements via Gemini Vision OCR to highlight unfair clauses, hidden penalties, and statutory protections under the Indian Contract Act or Consumer Protection Act.
 
----
+### Phase 4 — Advanced Legal Exam & Practice Intelligence
+- **⚖️ Landmark Supreme Court & High Court Precedent Linker**: Pair bare-act chunks with landmark rulings (*Kesavananda Bharati*, *Arnesh Kumar*, *Lalita Kumari*, *Maneka Gandhi*, *K.S. Puttaswamy*) so IRAC Coach and Law Tutor responses cite binding judicial precedent alongside statutory sections.
+- **🎙️ Interactive AI Moot Court Simulator**: Real-time conversational voice mode using Whisper + Gemini + Edge-TTS where the AI acts as an opposing counsel or High Court Bench interrupting with tough statutory cross-examination questions.
+- **📊 Personalized Weak-Topic Exam Radar**: Aggregate `QuizAttempt` and IRAC pillar scores over time to generate heatmaps showing which Acts (e.g., *BNS vs. Evidence vs. Constitutional Law*) or IRAC pillars (*Issue* vs. *Application*) need revision.
+- **🗺️ State-Specific Bare-Act & Amendment Packs**: Support state judicial service (PCS-J) syllabi (e.g., UP, Delhi, Rajasthan, Bihar Rent Control & Revenue Acts) via isolated ChromaDB metadata namespaces.
 
-### `POST /api/v1/offense/identify`
-
-Accepts a plain-language description of an incident and returns a structured legal analysis.
-
-**Request Body:**
-```json
-{
-  "query": "Someone hacked into my email account and is blackmailing me with my private photos",
-  "language": "en",
-  "filter_act": null
-}
-```
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `query` | `string` | ✅ Yes | User's description of the incident (min 5 characters) |
-| `language` | `string` | No | Response language — `"en"` (default) or `"hi"` |
-| `filter_act` | `string` | No | Restrict retrieval to a specific Act (e.g. `"BNS"`, `"POCSO"`, `"IT Act"`) |
-
-**Response:**
-```json
-{
-  "primary_offense": "Cyber Blackmail and Voyeurism",
-  "primary_act": "Information Technology Act, 2000",
-  "sections": [
-    {
-      "section_number": "Section 66E",
-      "section_title": "Violation of privacy",
-      "punishment": "Imprisonment up to 3 years or fine up to Rs. 2,00,000 or both",
-      "is_bailable": false,
-      "is_cognizable": true
-    },
-    {
-      "section_number": "Section 67A",
-      "section_title": "Punishment for publishing sexually explicit material",
-      "punishment": "Imprisonment up to 5 years and fine up to Rs. 10,00,000 on first conviction",
-      "is_bailable": false,
-      "is_cognizable": true
-    }
-  ],
-  "plain_explanation": "Sharing or threatening to share someone's private images without consent is a punishable offense under the IT Act. The accused can be arrested without a warrant.",
-  "recommended_action": "File a complaint at your nearest Cyber Crime police station or online at cybercrime.gov.in. Preserve all evidence (screenshots, messages).",
-  "confidence_score": 0.93,
-  "source_citations": ["IT ACT (Pages 23,24)", "IT ACT (Pages 31,32)"],
-  "audio_url": null
-}
-```
+### Phase 5 — Production Scale & Enterprise Hardening
+- **⚡ Managed Vector Search & Async Task Queues**: Optional migration from local ChromaDB + SQLite to Qdrant/Pinecone + PostgreSQL, backed by Redis/Celery workers for heavy batch OCR and multi-page PDF grading.
+- **🛡️ Rate Limiting, Audit Logs & Real Payment Webhooks**: Per-IP and per-user rate limiting, encrypted audit trails, and verified Razorpay / Google Play / Apple App Store receipt verification webhooks replacing `FREE_TESTING_MODE`.
 
 ---
 
-### `POST /api/v1/audio/transcribe`
+## ⚠️ Disclaimer
 
-Accepts a voice recording and returns the transcribed text. Supports `.m4a`, `.aac`, `.wav`, `.mp3`, `.ogg`.
-
-**Request:** `multipart/form-data` with field `file`
-
-**Response:**
-```json
-{
-  "text": "Someone hacked into my email and is threatening me",
-  "detected_language": "en"
-}
-```
-
----
-
-### `POST /api/v1/audio/synthesize`
-
-Converts text to natural-sounding Indian speech.
-
-**Request:** `application/x-www-form-urlencoded`
-
-| Field | Value |
-|-------|-------|
-| `text` | The text to convert to speech |
-| `language` | `"en"` (Indian English) or `"hi"` (Hindi) |
-
-**Response:** Raw MP3 audio bytes (`Content-Type: audio/mpeg`)
-
----
-
-### Error Responses
-
-| Status Code | When |
-|-------------|------|
-| `422 Unprocessable Entity` | Invalid request body / missing required fields |
-| `500 Internal Server Error` | AI chain failure or ChromaDB error |
-
----
-
-## 🧪 Running Tests
-
-### Retrieval Accuracy Test (Phase 0 — already works ✅)
-
-Validates that ChromaDB correctly retrieves relevant Acts for 7 legal categories:
-
-```bash
-python backend/tests/test_retrieval.py
-```
-
-Expected output:
-```
-TEST SUITE: VAKALAT AI -- RETRIEVAL ACCURACY & RELEVANCE
-Total Test Cases: 7
-...
-Pass Rate: 100.0%
-CHECKPOINT 0.5 PASSED: Retrieval accuracy meets quality standards!
-```
-
-### Offense Chain Test (Phase 1)
-
-Runs 20+ real-world citizen scenarios through the full AI chain:
-
-```bash
-python backend/tests/test_offense_chain.py
-```
-
-### Audio Pipeline Test (Phase 1)
-
-Tests the STT and TTS services with sample audio:
-
-```bash
-python backend/tests/test_audio_pipeline.py
-```
-
----
-
-## 🗓️ Development Roadmap
-
-| Phase | Description | Status |
-|-------|-------------|--------|
-| **Phase 0** | Data pipeline — PDF ingestion, chunking, ChromaDB vector store | ✅ **Complete** |
-| **Phase 1** | Building Version 1 (Offense Identifier AI) — FastAPI backend, RAG chain, audio I/O | 🔄 **In Progress** |
-| **Phase 2** | Building Version 2 (Law Tutor & Grader AI) — explain, quiz, grade student answers | 🔲 Planned |
-| **Phase 3** | Polish, testing & production deployment | 🔲 Planned |
-
-For the full sprint-by-sprint breakdown with tasks, checkpoints, and acceptance criteria, see [`ROADMAP.md`](./ROADMAP.md) and [`PHASE_1_GUIDE.md`](./PHASE_1_GUIDE.md).
-
----
-
-## 🤝 Contributing
-
-This project is in active development. The codebase is not yet open for external contributions. Once Phase 1 reaches its first stable release, contribution guidelines will be published.
-
----
-
-## 📄 License
-
-This project is **private and proprietary**. All rights reserved.
-
-Unauthorized copying, distribution, or use of any part of this codebase is strictly prohibited.
-
----
-
-<div align="center">
-
-**Built with ❤️ for India's Legal Community**
-
-*Making the law accessible to every citizen — in their own language*
-
-</div>
+*Vakalat is an AI-powered legal education and informational assistance platform. Outputs generated from the indexed statutory corpus do not constitute formal legal advice or establish an attorney–client relationship. Always consult a qualified advocate enrolled with the Bar Council of India before taking legal action.*
