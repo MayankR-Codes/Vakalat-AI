@@ -41,5 +41,5 @@ def init_db():
     Called on FastAPI application startup.
     """
     # Import models so Base.metadata registers all tables
-    from ..models import user  # noqa: F401
+    from ..models import user, quiz  # noqa: F401
     Base.metadata.create_all(bind=engine)
