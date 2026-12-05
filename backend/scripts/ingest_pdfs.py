@@ -22,23 +22,36 @@ if hasattr(sys.stderr, "reconfigure"):
     except Exception:
         pass
 
-# Ensure backend directory is in python path
-CURRENT_DIR = Path(__file__).resolve().parent
-BACKEND_DIR = CURRENT_DIR.parent
-if str(BACKEND_DIR) not in sys.path:
-    sys.path.insert(0, str(BACKEND_DIR))
+# Support both package import (from main.py / backend.scripts) and direct CLI execution
+try:
+    from ..app.config import (
+        ACTS_DIR,
+        CHROMA_DIR,
+        CHUNKS_DIR,
+        COLLECTION_NAME,
+        CHUNK_SIZE,
+        CHUNK_OVERLAP,
+        EMBEDDING_PROVIDER,
+    )
+    from ..app.utils.pdf_processor import process_act_file
+    from ..app.services.vector_store import VectorStoreService
+except ImportError:
+    CURRENT_DIR = Path(__file__).resolve().parent
+    BACKEND_DIR = CURRENT_DIR.parent
+    if str(BACKEND_DIR) not in sys.path:
+        sys.path.insert(0, str(BACKEND_DIR))
 
-from app.config import (
-    ACTS_DIR,
-    CHROMA_DIR,
-    CHUNKS_DIR,
-    COLLECTION_NAME,
-    CHUNK_SIZE,
-    CHUNK_OVERLAP,
-    EMBEDDING_PROVIDER,
-)
-from app.utils.pdf_processor import process_act_file
-from app.services.vector_store import VectorStoreService
+    from app.config import (
+        ACTS_DIR,
+        CHROMA_DIR,
+        CHUNKS_DIR,
+        COLLECTION_NAME,
+        CHUNK_SIZE,
+        CHUNK_OVERLAP,
+        EMBEDDING_PROVIDER,
+    )
+    from app.utils.pdf_processor import process_act_file
+    from app.services.vector_store import VectorStoreService
 
 # Configure logging
 logging.basicConfig(
@@ -49,7 +62,12 @@ logging.basicConfig(
 logger = logging.getLogger("ingest_pipeline")
 
 
-def run_ingestion(reset: bool = False, save_chunks: bool = True, batch_size: int = 100):
+def run_ingestion(
+    reset: bool = False,
+    save_chunks: bool = True,
+    batch_size: int = 100,
+    vector_service=None,
+):
     start_time = time.time()
 
     print("=" * 80)
@@ -75,8 +93,8 @@ def run_ingestion(reset: bool = False, save_chunks: bool = True, batch_size: int
 
     print(f"\nFound {total_files} Act PDFs to process.\n")
 
-    # Initialize Vector Store Service
-    vector_service = VectorStoreService()
+    # Initialize Vector Store Service (reuse passed instance if called during app startup)
+    vector_service = vector_service or VectorStoreService()
     if reset:
         print("[*] Resetting ChromaDB collection...")
         vector_service.reset_collection()
