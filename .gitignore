@@ -9,14 +9,9 @@ ENV/
 .env.local
 *.env
 
-# Vector Database, SQL Databases & Cached Data
+# Vector Database & Chunk Cache (keep app SQLite DBs like data/vakalat.db tracked)
 data/chroma_db/
 data/chunks/
-*.db
-*.sqlite
-*.sqlite3
-*.db-journal
-*.db-wal
 
 # Test Folder & Test Artifacts
 backend/tests/
