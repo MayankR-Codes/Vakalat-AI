@@ -25,8 +25,8 @@ class OffenseIdentifyRequest(BaseModel):
     )
     language: Optional[str] = Field(
         default="en",
-        description="Preferred response language. 'en' for English, 'hi' for Hindi.",
-        pattern="^(en|hi)$",
+        description="Preferred response language: 'en', 'hi', or 'hinglish'.",
+        pattern="^(en|hi|hinglish)$",
     )
     filter_act: Optional[str] = Field(
         default=None,
@@ -79,6 +79,21 @@ class LegalSection(BaseModel):
         default=None,
         description="True if police can arrest without a warrant. False if a warrant is required.",
     )
+    old_equivalent: Optional[str] = Field(
+        default=None,
+        description="Equivalent legacy section (e.g. 'IPC Section 420' for BNS 318, 'CrPC Section 154' for BNSS 173).",
+    )
+
+
+class CitationDetail(BaseModel):
+    """
+    Verified source chunk retrieved from the Indian Law PDF corpus.
+    Allows frontend/Flutter to open a modal showing the exact bare-act text.
+    """
+    label: str = Field(..., description="Display label, e.g. 'BNS (Pages 79,80)'.")
+    act_name: str = Field(..., description="Act name metadata from ChromaDB.")
+    pages: str = Field(..., description="Page number(s) in the official PDF.")
+    excerpt: str = Field(..., description="Exact bare-act paragraph retrieved from ChromaDB.")
 
 
 class OffenseIdentifyResponse(BaseModel):
@@ -121,6 +136,10 @@ class OffenseIdentifyResponse(BaseModel):
     source_citations: List[str] = Field(
         default=[],
         description="List of source references retrieved from ChromaDB, e.g. ['BNS (Pages 79,80)'].",
+    )
+    citation_details: List[CitationDetail] = Field(
+        default=[],
+        description="Exact bare-act paragraphs retrieved from ChromaDB for citation verification.",
     )
     audio_url: Optional[str] = Field(
         default=None,
@@ -203,8 +222,8 @@ class SynthesizeRequest(BaseModel):
     )
     language: Optional[str] = Field(
         default="en",
-        description="Spoken language. 'en' for Indian English, 'hi' for Hindi.",
-        pattern="^(en|hi)$",
+        description="Spoken language: 'en', 'hi', or 'hinglish'.",
+        pattern="^(en|hi|hinglish)$",
     )
 
 
