@@ -8,6 +8,8 @@ Supports tag-based output modes: \\summary, \\points, \\quotes, \\example, \\pun
 from typing import List, Optional
 from pydantic import BaseModel, Field
 
+from .offense import CitationDetail
+
 
 class TutorExplainRequest(BaseModel):
     """
@@ -27,8 +29,8 @@ class TutorExplainRequest(BaseModel):
     )
     language: Optional[str] = Field(
         default="en",
-        description="Preferred explanation language: 'en' for English, 'hi' for Hindi.",
-        pattern="^(en|hi)$",
+        description="Preferred explanation language: 'en', 'hi', or 'hinglish'.",
+        pattern="^(en|hi|hinglish)$",
     )
     include_audio: Optional[bool] = Field(
         default=True,
@@ -47,6 +49,14 @@ class TutorExplainResponse(BaseModel):
     )
     topic: str = Field(..., description="Topic or section title, e.g. 'Section 304 — Snatching'.")
     act_name: str = Field(..., description="Governing Act, e.g. 'Bharatiya Nyaya Sanhita, 2023'.")
+    new_law_section: Optional[str] = Field(
+        default=None,
+        description="New law section label (e.g. 'BNS Section 318(4)').",
+    )
+    old_law_equivalent: Optional[str] = Field(
+        default=None,
+        description="Equivalent old IPC/CrPC/IEA section (e.g. 'IPC Section 420 (Cheating)').",
+    )
     summary: Optional[str] = Field(
         default=None,
         description="Concise summary (populated when \\summary tag is used).",
@@ -78,6 +88,10 @@ class TutorExplainResponse(BaseModel):
     source_citations: List[str] = Field(
         default=[],
         description="Source references retrieved from ChromaDB.",
+    )
+    citation_details: List[CitationDetail] = Field(
+        default=[],
+        description="Exact bare-act paragraphs retrieved from ChromaDB for citation verification.",
     )
     audio_url: Optional[str] = Field(
         default=None,
