@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .api.v1.router import api_router
 from .chains.offense_chains import get_offense_chain
+from .config import AUTO_INGEST_ON_EMPTY, FREE_TESTING_MODE, GEMINI_MODEL
 from .db.database import init_db
 from .models.offense import HealthResponse
 
@@ -64,14 +65,29 @@ async def lifespan(app: FastAPI):
         doc_count = stats.get("document_count", 0)
 
         if doc_count == 0:
-            logger.warning(
-                "ChromaDB collection is EMPTY. "
-                "Run `python backend/scripts/ingest_pdfs.py` to index the Acts."
-            )
+            if AUTO_INGEST_ON_EMPTY:
+                logger.warning(
+                    "ChromaDB collection is empty — auto-ingesting Acts from data/Acts/..."
+                )
+                from ..scripts.ingest_pdfs import run_ingestion
+
+                run_ingestion(
+                    reset=False,
+                    save_chunks=False,
+                    vector_service=chain.vector_service,
+                )
+                doc_count = chain.vector_service.get_collection_stats().get("document_count", 0)
+                logger.info(f"Auto-ingestion complete — {doc_count:,} legal chunks loaded.")
+            else:
+                logger.warning(
+                    "ChromaDB collection is EMPTY. "
+                    "Run `python backend/scripts/ingest_pdfs.py` to index the Acts."
+                )
         else:
             logger.info(f"ChromaDB ready — {doc_count:,} legal chunks loaded.")
 
-        logger.info("Gemini 3.6 Flash model configured.")
+        logger.info(f"Gemini model configured: {GEMINI_MODEL}")
+        logger.info(f"Free testing mode: {FREE_TESTING_MODE}")
         logger.info("Vakalat AI is READY to serve requests.")
 
     except Exception as e:
@@ -97,7 +113,7 @@ app = FastAPI(
         "Submit a plain-language description of an incident and receive a "
         "structured legal analysis identifying the applicable Indian Act, "
         "specific sections, punishments, and actionable next steps.\n\n"
-        "Powered by **Google Gemini 3.6 Flash** and a RAG pipeline over "
+        f"Powered by **Google Gemini (`{GEMINI_MODEL}`)** and a RAG pipeline over "
         "**26 Indian Acts** indexed in ChromaDB.\n\n"
         "> ⚠️ For educational purposes only. Not a substitute for legal advice."
     ),
@@ -145,7 +161,7 @@ app.add_middleware(
     # In production, replace "*" with your Flutter app's domain.
     allow_origins=["*"],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -192,13 +208,15 @@ async def health_check() -> HealthResponse:
 )
 async def root():
     """
-    Friendly root response directing developers to the API docs.
+    Friendly root response directing Flutter/API developers to endpoints & docs.
     """
     return {
         "service": "Vakalat AI Backend",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "status": "running",
+        "free_testing_mode": FREE_TESTING_MODE,
         "docs": "/docs",
+        "openapi": "/openapi.json",
         "health": "/health",
         "api": "/api/v1",
     }
