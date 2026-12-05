@@ -28,14 +28,16 @@ Usage:
 
 import json
 import logging
+import re
 from typing import Optional
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from ..config import GOOGLE_API_KEY, GEMINI_MODEL
-from ..models.offense import OffenseIdentifyResponse, LegalSection
+from ..models.offense import CitationDetail, LegalSection, OffenseIdentifyResponse
 from ..prompts.offense_prompts import get_system_prompt, get_human_message
+from ..services.law_mapper import augment_query_with_new_law, lookup_law_mapping
 from ..services.vector_store import VectorStoreService
 
 logger = logging.getLogger(__name__)
@@ -140,12 +142,36 @@ class OffenseChain:
         citations = []
         for doc in raw_docs:
             act_name = doc.metadata.get("act_name", "Unknown")
-            pages    = doc.metadata.get("pages", "N/A")
+            pages    = doc.metadata.get("pages") or doc.metadata.get("page") or "N/A"
             citation = f"{act_name} (Pages {pages})"
             if citation not in seen:
                 seen.add(citation)
                 citations.append(citation)
         return citations
+
+    def _build_citation_details(self, raw_docs: list) -> list[CitationDetail]:
+        """
+        Builds verified bare-act excerpts for each retrieved ChromaDB chunk.
+        """
+        details = []
+        seen = set()
+        for doc in raw_docs:
+            act_name = str(doc.metadata.get("act_name", "Unknown"))
+            pages    = str(doc.metadata.get("pages") or doc.metadata.get("page") or "N/A")
+            label    = f"{act_name} (Pages {pages})"
+            excerpt  = (doc.page_content or "").strip()
+            key      = (label, excerpt[:80])
+            if excerpt and key not in seen:
+                seen.add(key)
+                details.append(
+                    CitationDetail(
+                        label=label,
+                        act_name=act_name,
+                        pages=pages,
+                        excerpt=excerpt,
+                    )
+                )
+        return details
 
 
     def _parse_gemini_response(self, raw_text: str) -> dict:
@@ -171,6 +197,7 @@ class OffenseChain:
         self,
         data: dict,
         source_citations: list[str],
+        citation_details: list[CitationDetail] = None,
         audio_url: Optional[str] = None,
     ) -> OffenseIdentifyResponse:
         """
@@ -179,17 +206,56 @@ class OffenseChain:
 
         Attaches source_citations and optional audio_url.
         """
-        # Parse sections list into LegalSection models
-        sections = [
-            LegalSection(
-                section_number=s.get("section_number", "Unknown"),
-                section_title=s.get("section_title", "Unknown"),
-                punishment=s.get("punishment", "Not specified"),
-                is_bailable=s.get("is_bailable"),
-                is_cognizable=s.get("is_cognizable"),
+        # Out-of-scope guardrail: clear citations & sections if query is not a legal incident
+        is_legal = data.get("is_legal_incident", True)
+        if is_legal is False or data.get("primary_act") == "None":
+            return OffenseIdentifyResponse(
+                primary_offense=data.get("primary_offense", "Out of Scope — Not a Legal Incident"),
+                primary_act="None",
+                sections=[],
+                plain_explanation=data.get(
+                    "plain_explanation",
+                    "This question is not related to this model. Please describe a crime or legal incident under Indian law.",
+                ),
+                recommended_action=data.get(
+                    "recommended_action",
+                    "Please describe a real-world offense or legal dispute.",
+                ),
+                confidence_score=0.0,
+                source_citations=[],
+                citation_details=[],
+                audio_url=None,
             )
-            for s in data.get("sections", [])
-        ]
+
+        # Parse sections list into LegalSection models and enrich with Old↔New law mapping
+        primary_act = data.get("primary_act", "Unknown Act")
+        sections = []
+        for s in data.get("sections", []):
+            sec_num = s.get("section_number", "Unknown")
+            old_eq = s.get("old_equivalent")
+            if not old_eq and sec_num != "Unknown":
+                # Fallback lookup in static mapper if model omitted old_equivalent
+                sec_digits = re.sub(r"(?i)section\s*", "", sec_num).strip()
+                act_hint = "BNS" if "nyaya" in primary_act.lower() or "bns" in primary_act.lower() else (
+                    "BNSS" if "nagarik" in primary_act.lower() or "bnss" in primary_act.lower() else (
+                        "BNSA" if "sakshya" in primary_act.lower() or "bnsa" in primary_act.lower() else None
+                    )
+                )
+                if act_hint:
+                    mapped = lookup_law_mapping(act=act_hint, section=sec_digits)
+                    if mapped:
+                        old_eq = mapped[0]["old_label"]
+
+            sections.append(
+                LegalSection(
+                    section_number=sec_num,
+                    section_title=s.get("section_title", "Unknown"),
+                    punishment=s.get("punishment", "Not specified"),
+                    is_bailable=s.get("is_bailable"),
+                    is_cognizable=s.get("is_cognizable"),
+                    old_equivalent=old_eq,
+                )
+            )
 
         # Clamp confidence_score between 0.0 and 1.0 defensively
         confidence = float(data.get("confidence_score", 0.5))
@@ -203,11 +269,36 @@ class OffenseChain:
             recommended_action=data.get("recommended_action", ""),
             confidence_score=confidence,
             source_citations=source_citations,
+            citation_details=citation_details or [],
             audio_url=audio_url,
         )
 
 
     # ── Public API ────────────────────────────────────────────────────────────
+
+    async def _to_english_search_query(self, query: str) -> str:
+        """
+        Translates Hindi / Hinglish incident text to concise English for ChromaDB
+        similarity search (since the vector DB embeddings are in English).
+        """
+        try:
+            prompt = (
+                "Translate the following incident description (which may be in Hindi or Hinglish) "
+                "into clear, concise English legal/factual terms for searching Indian law. "
+                "Return ONLY the English translation, nothing else.\n\n"
+                f"Text: {query}"
+            )
+            resp = await self.llm.ainvoke([HumanMessage(content=prompt)])
+            translated = (
+                "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in resp.content)
+                if isinstance(resp.content, list)
+                else str(resp.content)
+            ).strip()
+            logger.info(f"Translated search query for ChromaDB: '{translated[:80]}'")
+            return translated or query
+        except Exception as e:
+            logger.warning(f"Query translation failed, using original query: {e}")
+            return query
 
     async def identify(
         self,
@@ -215,15 +306,17 @@ class OffenseChain:
         language: str = "en",
         filter_act: Optional[str] = None,
         audio_url: Optional[str] = None,
+        search_query: Optional[str] = None,
     ) -> OffenseIdentifyResponse:
         """
         Main entry point. Runs the full RAG pipeline asynchronously.
 
         Args:
-            query      : Citizen's plain-language description of the incident.
-            language   : 'en' (English) or 'hi' (Hindi). Default 'en'.
-            filter_act : Optional Act name to restrict retrieval scope.
-            audio_url  : Optional URL to a pre-generated TTS audio file.
+            query        : Citizen's plain-language description of the incident.
+            language     : 'en' (English) or 'hi' (Hindi). Default 'en'.
+            filter_act   : Optional Act name to restrict retrieval scope.
+            audio_url    : Optional URL to a pre-generated TTS audio file.
+            search_query : Optional pre-translated English query for ChromaDB search.
 
         Returns:
             OffenseIdentifyResponse — fully validated Pydantic model.
@@ -237,16 +330,32 @@ class OffenseChain:
             f"filter={filter_act} | query='{query[:60]}...'"
         )
 
-        # Step 1: Retrieve relevant legal context from ChromaDB
+        # Step 1: Ensure ChromaDB searches in English even if input is Hindi/Hinglish/Regional
+        has_non_ascii = any(ord(c) > 127 for c in query)
+        looks_hinglish = bool(re.search(
+            r"\b(mere|mera|meri|bhai|saath|hua|hai|hain|chori|cheen|paise|kar|raha|rahi|kya|kaise|mera|mujhe|uska|usne|maara)\b",
+            query,
+            re.IGNORECASE,
+        ))
+        if search_query:
+            retrieval_query = search_query
+        elif has_non_ascii or looks_hinglish or language in ("hi", "hinglish"):
+            retrieval_query = await self._to_english_search_query(query)
+        else:
+            retrieval_query = query
+
+        retrieval_query = augment_query_with_new_law(retrieval_query)
+
         context_str, raw_docs = self._retrieve_context(
-            query=query,
+            query=retrieval_query,
             k=DEFAULT_TOP_K,
             filter_act=filter_act,
         )
         logger.info(f"Retrieved {len(raw_docs)} chunks from ChromaDB.")
 
-        # Step 2: Build source citations before calling LLM
+        # Step 2: Build source citations & verified excerpts before calling LLM
         source_citations = self._build_source_citations(raw_docs)
+        citation_details = self._build_citation_details(raw_docs)
 
         # Step 3: Build prompt messages
         system_prompt = get_system_prompt(language=language)
@@ -284,6 +393,7 @@ class OffenseChain:
         result = self._dict_to_response(
             data=data,
             source_citations=source_citations,
+            citation_details=citation_details,
             audio_url=audio_url,
         )
 
