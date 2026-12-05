@@ -33,8 +33,9 @@ logger = logging.getLogger(__name__)
 # ─────────────────────────────────────────────────────────────────────────────
 
 VOICES = {
-    "en": "en-IN-NeerjaNeural",   # Indian English — female, clear pronunciation
-    "hi": "hi-IN-SwaraNeural",    # Hindi — female, natural speech
+    "en":       "en-IN-NeerjaNeural",           # Indian English — female, clear
+    "hi":       "hi-IN-SwaraNeural",            # Hindi — female, natural
+    "hinglish": "en-IN-NeerjaExpressiveNeural", # Hinglish (Roman Hindi + English)
 }
 
 DEFAULT_LANGUAGE = "en"
