@@ -11,11 +11,14 @@ Endpoints:
 import logging
 from typing import Optional
 from urllib.parse import quote
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 
 from ...models.offense import OffenseIdentifyRequest, OffenseIdentifyResponse
 from ...chains.offense_chains import get_offense_chain
+from ...services.law_mapper import lookup_law_mapping
 from ...services.stt_service import get_stt_service
+
+SUPPORTED_LANGS = ("en", "hi", "hinglish")
 
 logger = logging.getLogger(__name__)
 
@@ -167,23 +170,25 @@ async def identify_offense_voice(
             detail="No intelligible speech could be detected in the recording. Please speak clearly and try again.",
         )
 
-    # Choose language: explicit user param > Whisper detected > fallback to "en"
-    chosen_lang = language or transcription.detected_language or "en"
-    if chosen_lang not in ("en", "hi"):
-        chosen_lang = "en"
+    # Choose language: explicit user param > detected from speech > "en"
+    if language in SUPPORTED_LANGS:
+        chosen_lang = language
+    else:
+        chosen_lang = transcription.detected_language if transcription.detected_language in SUPPORTED_LANGS else "en"
 
     logger.info(
         f"Transcribed voice input | lang={chosen_lang} | "
         f"text='{query_text[:60]}...'"
     )
 
-    # 2. Run RAG Legal Pipeline
+    # 2. Run RAG Legal Pipeline (using English translation for ChromaDB search when spoken in Hindi)
     try:
         chain = get_offense_chain()
         result = await chain.identify(
             query=query_text,
             language=chosen_lang,
             filter_act=filter_act,
+            search_query=transcription.english_text,
         )
     except RuntimeError as e:
         logger.error(f"AI service error during voice analysis: {e}")
@@ -206,15 +211,45 @@ async def identify_offense_voice(
 
     # 3. Attach streamable TTS audio URL for the citizen-friendly response
     # Frame the user's question suitably before giving the legal response
-    framed_question = query_text.rstrip(".?!")
-    spoken_summary = (
-        f"Regarding your query: {framed_question}. "
-        f"Based on Indian law, the offense identified is {result.primary_offense} "
-        f"under {result.primary_act}. "
-        f"{result.plain_explanation} "
-        f"Recommended Action: {result.recommended_action}"
-    )
+    framed_question = query_text.rstrip(".?!।")
+    if chosen_lang == "hi":
+        spoken_summary = (
+            f"आपके सवाल के अनुसार: {framed_question}। "
+            f"भारतीय कानून के तहत पहचाना गया अपराध है: {result.primary_offense}, "
+            f"{result.primary_act} के अंतर्गत। "
+            f"{result.plain_explanation} "
+            f"सुझाव: {result.recommended_action}"
+        )
+    elif chosen_lang == "hinglish":
+        spoken_summary = f"{result.primary_offense}. {result.plain_explanation} {result.recommended_action}"
+    else:
+        spoken_summary = (
+            f"Regarding your query: {framed_question}. "
+            f"Based on Indian law, the offense identified is {result.primary_offense} "
+            f"under {result.primary_act}. "
+            f"{result.plain_explanation} "
+            f"Recommended Action: {result.recommended_action}"
+        )
     safe_text = quote(spoken_summary[:1000])
     result.audio_url = f"/api/v1/audio/synthesize?text={safe_text}&language={chosen_lang}"
 
     return result
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# GET /api/v1/offense/law-map  [Old Law ↔ New Law Mapper]
+# ─────────────────────────────────────────────────────────────────────────────
+
+@offense_router.get(
+    "/law-map",
+    status_code=status.HTTP_200_OK,
+    summary="Old Law ↔ New Law Mapper (IPC/CrPC/IEA ↔ BNS/BNSS/BNSA)",
+)
+def map_old_new_law(
+    query: Optional[str] = Query(default=None, description="e.g. 'IPC 420', 'BNS 304', 'CrPC 154', 'IEA 65B'"),
+    act: Optional[str] = Query(default=None, description="Act abbreviation: IPC, BNS, CrPC, BNSS, IEA, BNSA"),
+    section: Optional[str] = Query(default=None, description="Section number, e.g. '420' or '318'"),
+):
+    """Converts between IPC/CrPC/IEA sections and BNS/BNSS/BNSA sections."""
+    matches = lookup_law_mapping(act=act, section=section, query=query)
+    return {"query": query or f"{act or ''} {section or ''}".strip(), "count": len(matches), "mappings": matches}
