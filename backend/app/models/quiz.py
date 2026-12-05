@@ -65,8 +65,8 @@ class QuizGenerateRequest(BaseModel):
     )
     language: Optional[str] = Field(
         default="en",
-        pattern="^(en|hi)$",
-        description="Quiz language: 'en' or 'hi'.",
+        pattern="^(en|hi|hinglish)$",
+        description="Quiz language: 'en', 'hi', or 'hinglish'.",
     )
 
 
@@ -74,7 +74,7 @@ class QuizQuestionPublic(BaseModel):
     question_number: int
     question_type: str = Field(..., description="'short_answer', 'scenario', or 'true_false'")
     question_text: str
-    max_marks: float = 2.0
+    max_marks: float = 10.0
 
 
 class QuizGenerateResponse(BaseModel):
@@ -95,6 +95,19 @@ class QuizGradeTextRequest(BaseModel):
     answers: List[TextAnswerItem] = Field(..., min_length=1, max_length=5)
 
 
+class IRACPillarScore(BaseModel):
+    score: float
+    max_score: float
+    critique: str
+
+
+class IRACBreakdown(BaseModel):
+    issue: IRACPillarScore
+    rule: IRACPillarScore
+    application: IRACPillarScore
+    conclusion: IRACPillarScore
+
+
 class QuestionGradeResult(BaseModel):
     question_number: int
     input_mode: str = Field(..., description="'text', 'audio', or 'image'")
@@ -102,7 +115,16 @@ class QuestionGradeResult(BaseModel):
     score: float
     max_marks: float
     feedback: str
+    irac_breakdown: Optional[IRACBreakdown] = None
+    missing_elements: List[str] = Field(default=[])
+    improvement_advice: Optional[str] = None
     model_answer: str
+
+
+class IRACCoachRequest(BaseModel):
+    question_text: str = Field(..., min_length=5, max_length=3000, description="Law exam or Judiciary case problem.")
+    student_answer: str = Field(..., min_length=1, max_length=8000, description="Student's written answer.")
+    language: Optional[str] = Field(default="en", pattern="^(en|hi|hinglish)$")
 
 
 class QuizGradeResponse(BaseModel):
