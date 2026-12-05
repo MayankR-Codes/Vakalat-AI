@@ -20,6 +20,7 @@ from ...chains.quiz_chain import get_quiz_chain
 from ...chains.tutor_chain import get_tutor_chain
 from ...db.database import get_db
 from ...models.quiz import (
+    IRACCoachRequest,
     QuestionGradeResult,
     QuizAttempt,
     QuizGenerateRequest,
@@ -118,7 +119,7 @@ async def generate_quiz(
     except RuntimeError as e:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
     questions_raw = generated["questions"]
     session = QuizSession(
@@ -137,7 +138,7 @@ async def generate_quiz(
             question_number=q["question_number"],
             question_type=q["question_type"],
             question_text=q["question_text"],
-            max_marks=float(q.get("max_marks", 2.0)),
+            max_marks=float(q.get("max_marks", 10.0)),
         )
         for q in questions_raw
     ]
@@ -186,7 +187,7 @@ async def grade_text_quiz(
                 detail=f"Question {item.question_number} does not exist in session {session.id}.",
             )
 
-        q_max = float(q.get("max_marks", 2.0))
+        q_max = float(q.get("max_marks", 10.0))
         graded = await chain.grade_single_answer(
             question_text=q["question_text"],
             model_answer=q["model_answer"],
@@ -204,6 +205,9 @@ async def grade_text_quiz(
                 score=graded["score"],
                 max_marks=q_max,
                 feedback=graded["feedback"],
+                irac_breakdown=graded["irac_breakdown"],
+                missing_elements=graded["missing_elements"],
+                improvement_advice=graded["improvement_advice"],
                 model_answer=q["model_answer"],
             )
         )
@@ -300,7 +304,7 @@ async def grade_file_answer(
             detail=f"Could not extract any answer text from the uploaded {input_mode}.",
         )
 
-    q_max = float(q.get("max_marks", 2.0))
+    q_max = float(q.get("max_marks", 10.0))
     chain = get_quiz_chain()
     graded = await chain.grade_single_answer(
         question_text=q["question_text"],
@@ -317,6 +321,9 @@ async def grade_file_answer(
         score=graded["score"],
         max_marks=q_max,
         feedback=graded["feedback"],
+        irac_breakdown=graded["irac_breakdown"],
+        missing_elements=graded["missing_elements"],
+        improvement_advice=graded["improvement_advice"],
         model_answer=q["model_answer"],
     )
 
@@ -367,3 +374,110 @@ def get_quiz_history(
         )
         for attempt, topic in rows
     ]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# STANDALONE IRAC ANSWER COACH (LLB / PCS-J / CLAT PG)
+# ─────────────────────────────────────────────────────────────────────────────
+
+@tutor_router.post(
+    "/irac-coach",
+    response_model=QuestionGradeResult,
+    status_code=status.HTTP_200_OK,
+    summary="IRAC Answer Structure Coach (Text)",
+    description=(
+        "Evaluates any custom LLB / PCS-J / CLAT PG legal answer strictly like a Senior Judge "
+        "using the 4-pillar IRAC rubric: Issue (2), Rule (3), Application (3.5), Conclusion (1.5)."
+    ),
+)
+async def irac_coach_text(
+    request: IRACCoachRequest,
+    current_user: User = Depends(require_subscription),
+) -> QuestionGradeResult:
+    chain = get_quiz_chain()
+    graded = await chain.grade_single_answer(
+        question_text=request.question_text,
+        model_answer="",
+        student_answer=request.student_answer,
+        max_marks=10.0,
+        language=request.language or "en",
+        retrieve_context=True,
+    )
+    return QuestionGradeResult(
+        question_number=1,
+        input_mode="text",
+        extracted_answer=request.student_answer,
+        score=graded["score"],
+        max_marks=10.0,
+        feedback=graded["feedback"],
+        irac_breakdown=graded["irac_breakdown"],
+        missing_elements=graded["missing_elements"],
+        improvement_advice=graded["improvement_advice"],
+        model_answer=graded["model_answer"],
+    )
+
+
+@tutor_router.post(
+    "/irac-coach-file",
+    response_model=QuestionGradeResult,
+    status_code=status.HTTP_200_OK,
+    summary="IRAC Answer Structure Coach (Handwritten Image OCR / Voice Audio)",
+)
+async def irac_coach_file(
+    question_text: str = Form(..., min_length=5, max_length=3000),
+    language: str = Form(default="en", pattern="^(en|hi|hinglish)$"),
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_subscription),
+) -> QuestionGradeResult:
+    if not file.filename:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing filename.")
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+
+    fname_lower = file.filename.lower()
+    ext = "." + fname_lower.rsplit(".", 1)[-1] if "." in fname_lower else ""
+
+    if ext in IMAGE_MIME_TYPES:
+        input_mode = "image"
+        extracted_answer = await get_ocr_service().extract_text(
+            image_bytes=file_bytes,
+            mime_type=IMAGE_MIME_TYPES[ext],
+        )
+    elif ext in AUDIO_EXTENSIONS:
+        input_mode = "audio"
+        transcription = get_stt_service().transcribe(audio_bytes=file_bytes, suffix=ext)
+        extracted_answer = transcription.text.strip()
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported file format '{ext}'. Upload an image or audio file.",
+        )
+
+    if not extracted_answer:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Could not extract any answer text from the uploaded {input_mode}.",
+        )
+
+    chain = get_quiz_chain()
+    graded = await chain.grade_single_answer(
+        question_text=question_text,
+        model_answer="",
+        student_answer=extracted_answer,
+        max_marks=10.0,
+        language=language,
+        retrieve_context=True,
+    )
+    return QuestionGradeResult(
+        question_number=1,
+        input_mode=input_mode,
+        extracted_answer=extracted_answer,
+        score=graded["score"],
+        max_marks=10.0,
+        feedback=graded["feedback"],
+        irac_breakdown=graded["irac_breakdown"],
+        missing_elements=graded["missing_elements"],
+        improvement_advice=graded["improvement_advice"],
+        model_answer=graded["model_answer"],
+    )
