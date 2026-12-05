@@ -21,6 +21,7 @@ from fastapi import APIRouter
 from .offense import offense_router
 from .audio import audio_router
 from .auth import auth_router
+from .tutor import tutor_router
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ROOT API ROUTER
@@ -49,4 +50,11 @@ api_router.include_router(
     auth_router,
     prefix="/auth",
     tags=["Auth & Subscriptions"],
+)
+
+# Mount Phase 2 Law Tutor endpoints → /api/v1/tutor/...
+api_router.include_router(
+    tutor_router,
+    prefix="/tutor",
+    tags=["Law Tutor (Phase 2)"],
 )
