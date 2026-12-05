@@ -199,7 +199,7 @@ async def synthesize_speech_post(
 )
 async def synthesize_speech_get(
     text: str = Query(..., min_length=1, max_length=5000, description="Text to convert to speech"),
-    language: str = Query("en", pattern="^(en|hi)$", description="Language code: 'en' or 'hi'"),
+    language: str = Query("en", pattern="^(en|hi|hinglish)$", description="Language code: 'en', 'hi', or 'hinglish'"),
 ):
     """
     Stream audio directly from query parameters.
