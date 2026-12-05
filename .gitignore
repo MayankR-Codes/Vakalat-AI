@@ -9,17 +9,35 @@ ENV/
 .env.local
 *.env
 
-# Vector Database & Cached Data
+# Vector Database, SQL Databases & Cached Data
 data/chroma_db/
 data/chunks/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+
+# Test Folder & Test Artifacts
+backend/tests/
+tests/
+.pytest_cache/
+.coverage
+htmlcov/
+accuracy_results.json
 
 # Python Cache & Bytecode
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
-.pytest_cache/
-.coverage
+
+# Local Audio / Media Scratch Files
+*.mp3
+*.wav
+*.m4a
+*.ogg
+*.webm
 
 # IDE & OS Files
 .vscode/
@@ -27,10 +45,13 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# Markdown files
+# Markdown Files (keep official docs tracked, ignore scratch markdown)
 *.md
+!README.md
+!FLUTTER_INTEGRATION_GUIDE.md
+!HOSTING_AND_DEPLOYMENT_GUIDE.md
 
-# Node.js (for future frontend)
+# Node.js / Build Artifacts
 node_modules/
 .next/
 dist/
