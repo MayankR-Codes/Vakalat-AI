@@ -20,8 +20,18 @@ else:
 # Data Paths
 DATA_DIR = PROJECT_ROOT / "data"
 ACTS_DIR = DATA_DIR / "Acts"
-CHROMA_DIR = DATA_DIR / "chroma_db"
+
+_chroma_env = os.getenv("CHROMA_PERSIST_DIR", "").strip()
+if _chroma_env:
+    _chroma_path = Path(_chroma_env)
+    CHROMA_DIR = _chroma_path if _chroma_path.is_absolute() else (PROJECT_ROOT / _chroma_path)
+else:
+    CHROMA_DIR = DATA_DIR / "chroma_db"
+
 CHUNKS_DIR = DATA_DIR / "chunks"
+
+# Auto-build ChromaDB from data/Acts/*.pdf on startup if collection is empty (useful on fresh cloud hosts)
+AUTO_INGEST_ON_EMPTY = os.getenv("AUTO_INGEST_ON_EMPTY", "true").strip().lower() == "true"
 
 # Ensure runtime directories exist
 CHROMA_DIR.mkdir(parents=True, exist_ok=True)
@@ -46,7 +56,9 @@ LOCAL_EMBEDDING_MODEL = os.getenv("LOCAL_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 # Database Configuration (SQLite default, override with PostgreSQL URL in .env)
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DATA_DIR / 'vakalat.db'}")
+DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DATA_DIR / 'vakalat.db'}").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
 # JWT Authentication Configuration
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "vakalat-dev-secret-change-in-production")
