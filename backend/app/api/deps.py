@@ -12,6 +12,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from ..config import FREE_TESTING_MODE
 from ..db.database import get_db
 from ..models.user import User
 from ..services.auth_service import decode_access_token
@@ -58,7 +59,11 @@ def require_subscription(
     """
     Paywall dependency for Phase 2 endpoints.
     Verifies that the user has an active, non-expired subscription.
+    Bypassed when FREE_TESTING_MODE is enabled.
     """
+    if FREE_TESTING_MODE:
+        return current_user
+
     if not current_user.is_subscribed:
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
