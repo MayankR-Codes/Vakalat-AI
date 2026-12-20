@@ -42,8 +42,6 @@ DATABASE_URL=postgresql://user:password@host:5432/vakalat_db
 JWT_SECRET_KEY=replace_with_openssl_rand_hex_32_secret
 ACCESS_TOKEN_EXPIRE_MINUTES=1440
 
-# Set to false in production to enforce JWT login & subscription paywall
-FREE_TESTING_MODE=false
 ```
 
 Generate a secure `JWT_SECRET_KEY`:
@@ -118,7 +116,7 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--worker
 1. **Push your repository** (code + `Dockerfile` + `requirements.txt` + `data/Acts/`) to GitHub.
    - Note: `data/chroma_db/` (~107 MB) and `*.db` files are intentionally ignored in `.gitignore`. Since all 26 Act PDFs in `data/Acts/` are tracked in Git, `Dockerfile` pre-indexes ChromaDB during image build (`ingest_pdfs.py --no-save-chunks`), and if you mount an empty Persistent Volume at `/app/data`, FastAPI automatically detects `doc_count == 0` (`AUTO_INGEST_ON_EMPTY=true`) and indexes all 26 Acts on first boot while `init_db()` creates database tables automatically.
 2. **Add a Managed PostgreSQL database** (1-click in Railway/Render) and copy its `DATABASE_URL` into environment variables.
-3. **Set all environment variables** from Section 2 in the Railway/Render dashboard (`GOOGLE_API_KEY`, `JWT_SECRET_KEY`, `FREE_TESTING_MODE=false`, etc.).
+3. **Set all environment variables** from Section 2 in the Railway/Render dashboard (`GOOGLE_API_KEY`, `JWT_SECRET_KEY`, etc.).
 4. **Select a plan with at least 2 GB – 4 GB RAM** (512 MB free tiers will OOM when loading PyTorch + SentenceTransformer).
 5. Railway/Render automatically gives you an **HTTPS URL** like `https://vakalat-ai-backend.up.railway.app`.
 
@@ -166,6 +164,32 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--worker
 
 ---
 
+### Request limits and model capacity
+
+Use one API worker and one replica for the in-process counters below. Each additional worker or replica has its own budget, and restarting a worker clears its counters. Before scaling horizontally, enforce a shared budget at an API gateway or implement atomic shared counters and concurrency leases. For public deployments, put connection and request limits at the ingress as well. Keep the origin reachable only through that ingress. Configure Uvicorn to accept forwarded client addresses exclusively from the trusted proxy IPs. Verify that two external clients arrive with distinct client IPs.
+
+| Scope | Default rolling 60-second allowance |
+| --- | --- |
+| Versioned API requests | 60 per IP, 600 per worker |
+| Registration and login combined | 5 per IP, 60 per worker |
+| All AI routes combined, including synthesis | 6 per IP and 20 per worker |
+| Authenticated tutor AI routes | Also 6 per verified account across IPs |
+| File grading, voice analysis and transcription combined | 3 per IP, also 3 per account on tutor file routes |
+
+Each worker admits up to four simultaneous AI requests, including at most two uploads. Each IP and each verified tutor account can occupy at most two AI slots. Excess requests receive HTTP 429 with a Retry-After header in seconds. The API checks declared and streamed POST body sizes before parsing, with a 128 KiB limit for ordinary requests, a 26 MiB multipart envelope for uploads, and 30 seconds to receive a body. Grading accepts one still image per answer of at most 20 megapixels and checks the image format. The existing 25 MiB audio file limit also applies to uploaded answers.
+
+Tune the environment variables in `.env.example` to the model quota and available hardware. Limits count incoming operations. Multi-step research, translation, grading several answers, and provider retries can use multiple model calls per operation. Compare provider request and token usage with your project quotas before raising admission limits. [Gemini rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)
+
+### Restarting the project-local Windows database
+
+The migrated development copy uses PostgreSQL on `127.0.0.1:55432`. The cluster is under `data/postgresql/main`. The app role's connection string is in the private `.env`, and the local administrator's pgpass file is under `data/postgresql/`. Keep this directory and its credentials private. This instance runs as a local process. After a reboot, run the following from the project root before starting FastAPI.
+
+```powershell
+.\venv\Lib\site-packages\pgserver\pginstall\bin\pg_ctl.exe -D data/postgresql/main -l data/postgresql/server.log -w start
+```
+
+Use `status` to check the cluster and `stop -m fast` after shutting down the API for maintenance. If you recreate the Windows virtual environment, install `pgserver==0.1.4` there to restore the matching utilities. Hosted deployments use their own PostgreSQL service and `DATABASE_URL`.
+
 ## 5. Connecting the Flutter App Independently
 
 1. Open `ApiClient` in your Flutter codebase and update `baseUrl` to your live HTTPS URL:
@@ -176,5 +200,5 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--worker
 3. **Verify Production Readiness:**
    - `GET https://api.vakalat.ai/health` → `{"status": "healthy", ...}`
    - `GET https://api.vakalat.ai/docs` → Swagger UI loads
-   - `POST https://api.vakalat.ai/api/v1/tutor/explain` (without token when `FREE_TESTING_MODE=false`) → `401 Unauthorized`
+   - `POST https://api.vakalat.ai/api/v1/tutor/explain` (without a token) → `401 Unauthorized`
    - `POST https://api.vakalat.ai/api/v1/offense/identify` → `200 OK` with sections, bail status & `citation_details`.
