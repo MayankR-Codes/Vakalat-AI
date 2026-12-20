@@ -37,11 +37,11 @@ Vakalat is built as a clean, stateless **FastAPI REST Backend** designed for mob
 flowchart TD
     Client["📱 Flutter Mobile App (Client)"] -->|"HTTPS / JSON / Multipart"| Gateway["⚡ FastAPI API Gateway (uvicorn)"]
 
-    Gateway --> Auth["🔐 JWT Auth & Paywall Guard (HS256 / bcrypt)"]
-    Auth --> DB[("🗄️ SQLite / PostgreSQL (User, QuizSession, QuizAttempt)")]
+    Gateway --> Auth["🔐 JWT Authentication (HS256 / bcrypt)"]
+    Auth --> DB[("🗄️ PostgreSQL (accounts, quizzes, chat histories)")]
 
     Gateway --> Engine1["🛡️ Model 1: Public Offense Identifier"]
-    Gateway --> Engine2["🎓 Model 2: Paid Law Tutor & Exam Coach"]
+    Gateway --> Engine2["🎓 Model 2: Free Law Tutor & Exam Coach"]
     Gateway --> Audio["🎙️ Audio Pipeline (Whisper STT + Edge-TTS)"]
 
     Engine1 --> LangCheck{"Query in Hindi / Hinglish?"}
@@ -115,11 +115,11 @@ Built to grade law school and judiciary exam answers like a strict High Court / 
 | Module | Access | Key Capabilities |
 | :--- | :--- | :--- |
 | **🛡️ Offense Identifier** | Public | Plain-language or voice incident analysis, offense classification, severity/bailable/cognizable metadata, recommended action steps, Old ↔ New law mapping, verified bare-act citations, confidence score, and Hinglish/Hindi/English support. |
-| **🎓 Law Tutor & Tag Search** | Protected (`is_subscribed`) | Deep-dive statutory tutoring supporting 6 instant study modes: `\full`, `\summary`, `\points`, `\quotes` (verbatim Act quotes), `\example` (practical illustration), and `\punishment`. |
-| **📝 AI 50-Mark Quiz Engine** | Protected (`is_subscribed`) | Dynamic 5-question subjective scenario tests (10 marks each = 50 total), strict AI grading, handwritten answer sheet OCR grading, and persisted attempt history in SQL. |
-| **🏛️ IRAC Answer Coach** | Protected (`is_subscribed`) | Strict pillar-by-pillar judicial grading (`Issue 2.0`, `Rule 3.0`, `Application 3.5`, `Conclusion 1.5`) with examiner feedback, weakness diagnosis, and model answer rewrites from text, photo, or PDF. |
+| **🎓 Law Tutor & Tag Search** | Free account | Deep-dive statutory tutoring supporting 6 instant study modes: `\full`, `\summary`, `\points`, `\quotes` (verbatim Act quotes), `\example` (practical illustration), and `\punishment`. |
+| **📝 AI 50-Mark Quiz Engine** | Free account | Dynamic 5-question subjective scenario tests (10 marks each = 50 total), strict AI grading, handwritten answer sheet OCR grading, and persisted attempt history in SQL. |
+| **🏛️ IRAC Answer Coach** | Free account | Strict pillar-by-pillar judicial grading (`Issue 2.0`, `Rule 3.0`, `Application 3.5`, `Conclusion 1.5`) with examiner feedback, weakness diagnosis, and model answer rewrites from text, photo, or PDF. |
 | **🎙️ Voice & Audio Suite** | Public / Integrated | Offline speech-to-text transcription via OpenAI Whisper and natural Indian neural speech synthesis via Microsoft Edge-TTS. |
-| **🔐 Auth & Subscription Gate** | Public / Protected | JWT (`HS256`) registration/login, bcrypt password hashing, user subscription management, and a `FREE_TESTING_MODE` bypass flag for development. |
+| **🔐 Free accounts** | Public / Protected | JWT (`HS256`) registration/login, bcrypt password hashing, free access to study tools, and private quiz history. |
 
 ---
 
@@ -133,7 +133,7 @@ Built to grade law school and judiciary exam answers like a strict High Court / 
 | **Vector Database** | `ChromaDB 0.6.3` | Persistent HNSW vector index over `12,239` statutory bare-act chunks (`indian_laws` collection) |
 | **Speech-to-Text** | `OpenAI Whisper 20240930` | Multi-format audio transcription (`mp3`, `wav`, `m4a`, `ogg`, `webm`) |
 | **Text-to-Speech** | `Edge-TTS 7.3.1` | High-clarity Indian neural voices (`en-IN-NeerjaNeural`, `hi-IN-SwaraNeural`, `en-IN-NeerjaExpressiveNeural`) |
-| **Relational DB & ORM** | `SQLAlchemy >= 2.0` (SQLite default / PostgreSQL ready) | User accounts, subscription status, quiz sessions, and grading history |
+| **Relational DB & ORM** | `SQLAlchemy >= 2.0` (PostgreSQL default / SQLite compatible) | User accounts, quiz sessions, grading, and separate tutor and offense histories |
 | **Authentication** | `PyJWT >= 2.10` + `bcrypt >= 4.0` | Stateless `HS256` bearer tokens + salted password hashing |
 
 ---
@@ -186,9 +186,8 @@ Interactive Swagger UI is automatically served at `GET /docs` and ReDoc at `GET 
 | **System** | `GET /health` | Public | Health check reporting indexed ChromaDB chunk count |
 | **Auth** | `POST /api/v1/auth/register` | Public | Register a new account and receive a JWT access token |
 | **Auth** | `POST /api/v1/auth/login` | Public | Authenticate with email/password for a JWT token |
-| **Auth** | `GET /api/v1/auth/me` | Bearer | Fetch current user profile & subscription status |
-| **Auth** | `POST /api/v1/auth/subscribe` | Bearer | Activate subscription plan (`FREE_TESTING_MODE` or upgrade flow) |
-| **Auth** | `GET /api/v1/auth/tutor-access-check` | Bearer | Verify whether current user has access to paid Law Tutor modules |
+| **Auth** | `GET /api/v1/auth/me` | Bearer | Fetch current user profile |
+| **Auth** | `GET /api/v1/auth/tutor-access-check` | Bearer | Verify whether current user has access to free Law Tutor modules |
 | **Offense** | `POST /api/v1/offense/identify` | Public | Analyze incident text, return applicable laws, Old↔New mapping & citations |
 | **Offense** | `POST /api/v1/offense/identify-voice` | Public | Multipart audio upload → Whisper STT → Offense analysis + optional TTS MP3 |
 | **Offense** | `GET /api/v1/offense/law-map` | Public | Instant IPC/CrPC/IEA ↔ BNS/BNSS/BNSA crosswalk lookup (`?query=...`) |
@@ -196,13 +195,13 @@ Interactive Swagger UI is automatically served at `GET /docs` and ReDoc at `GET 
 | **Audio** | `POST /api/v1/audio/synthesize` | Public | Generate spoken MP3 stream from text (`en`, `hi`, `hinglish`) |
 | **Audio** | `GET /api/v1/audio/synthesize` | Public | GET convenience wrapper for streaming TTS audio |
 | **Audio** | `GET /api/v1/audio/voices` | Public | List supported Edge-TTS neural voice IDs |
-| **Tutor** | `POST /api/v1/tutor/explain` | Subscribed | Statutory Q&A supporting tags (`\summary`, `\points`, `\quotes`, `\example`, `\punishment`, `\full`) |
-| **Tutor** | `POST /api/v1/tutor/quiz/generate` | Subscribed | Generate a 5-question, 50-mark scenario-based legal exam |
-| **Tutor** | `POST /api/v1/tutor/quiz/grade` | Subscribed | Grade typed quiz answers (50 marks total) & persist to history |
-| **Tutor** | `POST /api/v1/tutor/quiz/grade-file` | Subscribed | OCR + grade uploaded handwritten images/PDFs for a quiz session |
-| **Tutor** | `GET /api/v1/tutor/quiz/history` | Subscribed | Retrieve user's past quiz sessions and scores |
-| **Tutor** | `POST /api/v1/tutor/irac-coach` | Subscribed | Strict judicial IRAC grading (Issue/Rule/Application/Conclusion) on text |
-| **Tutor** | `POST /api/v1/tutor/irac-coach-file` | Subscribed | Strict judicial IRAC grading on uploaded handwritten images/PDFs via Vision OCR |
+| **Tutor** | `POST /api/v1/tutor/explain` | Free account | Statutory Q&A supporting tags (`\summary`, `\points`, `\quotes`, `\example`, `\punishment`, `\full`) |
+| **Tutor** | `POST /api/v1/tutor/quiz/generate` | Free account | Generate a 5-question, 50-mark scenario-based legal exam |
+| **Tutor** | `POST /api/v1/tutor/quiz/grade` | Free account | Grade typed quiz answers (50 marks total) & persist to history |
+| **Tutor** | `POST /api/v1/tutor/quiz/grade-file` | Free account | OCR + grade uploaded handwritten images/PDFs for a quiz session |
+| **Tutor** | `GET /api/v1/tutor/quiz/history` | Free account | Retrieve user's past quiz sessions and scores |
+| **Tutor** | `POST /api/v1/tutor/irac-coach` | Free account | Strict judicial IRAC grading (Issue/Rule/Application/Conclusion) on text |
+| **Tutor** | `POST /api/v1/tutor/irac-coach-file` | Free account | Strict judicial IRAC grading on uploaded handwritten images/PDFs via Vision OCR |
 
 ---
 
@@ -213,12 +212,12 @@ Vakalat gemini/
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                  # FastAPI entry point, CORS, DB & ChromaDB lifespan warmup
-│   │   ├── config.py                # Env settings, model IDs, JWT, paywall toggle
+│   │   ├── config.py                # Env settings, model IDs, JWT
 │   │   ├── api/
-│   │   │   ├── deps.py              # JWT & subscription dependency guards
+│   │   │   ├── deps.py              # JWT authentication dependency
 │   │   │   └── v1/
 │   │   │       ├── router.py        # Aggregates all v1 routers
-│   │   │       ├── auth.py          # Auth & subscription endpoints
+│   │   │       ├── auth.py          # Authentication endpoints
 │   │   │       ├── offense.py       # Offense identifier, voice pipeline & law mapper
 │   │   │       ├── audio.py         # Whisper STT & Edge-TTS synthesis
 │   │   │       └── tutor.py         # Law Tutor, 50-mark Quiz, OCR & IRAC Coach
@@ -271,8 +270,8 @@ pip install -r requirements.txt
 Create a `.env` file from `.env.example`:
 ```env
 GOOGLE_API_KEY=your_gemini_api_key_here
+DATABASE_URL=postgresql://vakalat:replace-with-password@localhost:5432/vakalat_db
 JWT_SECRET_KEY=replace_with_a_long_random_hex_secret
-FREE_TESTING_MODE=True
 ```
 
 ### 3. Ingest Legal PDFs (Automatic on First Boot or Manual)
@@ -289,10 +288,39 @@ Verify the server at `http://localhost:8000/health` and explore all endpoints at
 
 ---
 
+## Private chat history
+
+Signed-in tutor and typed offense requests reuse successful responses for 15 minutes per worker. A hit requires the same account, question, language, and answer options. Inspect `X-Cache` for `HIT`, `MISS`, or `BYPASS`. Set `ANSWER_CACHE_TTL_SECONDS=0` to disable caching. Restart workers to clear entries after a legal-index or prompt update.
+
+Short English requests about one named statutory section start with `GEMINI_SMALL_MODEL` in Full, Summary, and Study Points modes. Other tasks start with `GEMINI_MODEL`. On a rate limit, timeout, server error, or missing model, a small request can try the main model, and main-model requests can try `GEMINI_FALLBACK_MODEL`. All models use the configured Gemini credentials. Set either optional model variable to an empty value to disable that tier.
+
+The Law Tutor saves each completed question and structured answer in `law_tutor_history`. The Offense Identifier saves signed-in text requests and voice transcripts in `offense_identifier_history`. Guests can use the public offense routes without creating a history. Audio files are not stored in either table.
+
+Use a bearer token with `GET /api/v1/tutor/history` or `GET /api/v1/offense/history`. Each returns only the caller's turns, newest first, including the original query, language, input mode, answer, citations when available, and timestamp. The default page size is 20. Pass `limit` (1–100) and the last returned ID as `before_id` for the next page. The tutor still processes each question independently.
+
+Configure PostgreSQL through `DATABASE_URL`. To carry over accounts and quizzes, pause API writes and migrate into a dedicated empty database using `python backend/scripts/migrate_sqlite_to_postgres.py` before starting the API against it. ChromaDB continues to store the Acts index separately.
+
+## MCP tools for the Law Tutor
+
+The existing `POST /api/v1/tutor/explain` route gives Gemini up to three rounds to choose research tools and inspect their results before writing its answer. The API runs the MCP client and server in the same process. Start the backend as usual.
+
+| Tool | Inputs | Result |
+| --- | --- | --- |
+| `search_acts` | English search query, optional indexed Act name and base section number | Up to five passages from ChromaDB with Act names and PDF pages |
+| `map_law_section` | Act abbreviation and section number | Matching entries from Vakalat's curated old-to-new section table |
+
+For a local MCP client, choose the stdio transport, set the working directory to the repository root, and launch the project virtual environment's Python with arguments `-m backend.app.mcp_server`. On Windows the equivalent command is:
+
+```powershell
+.\venv\Scripts\python.exe -m backend.app.mcp_server
+```
+
+The server waits for MCP messages on standard input. Statute searches use the same index and embedding configuration as the backend. To try the agent from the app, ask the Law Tutor “What replaced IPC Section 420? Give me the source pages. /summary”.
+
 ## 📱 Mobile & Cloud Documentation
 
 - **For Flutter Developers**: See [FLUTTER_INTEGRATION_GUIDE.md](./FLUTTER_INTEGRATION_GUIDE.md) for base URL configuration (Android Emulator / iOS Simulator / Physical Device), `Dio` auth interceptors, multipart audio/answer-sheet uploads, modal citation sheets, and full Dart JSON models.
-- **For DevOps / Production Hosting**: See [HOSTING_AND_DEPLOYMENT_GUIDE.md](./HOSTING_AND_DEPLOYMENT_GUIDE.md) for deploying independently on a VPS (Ubuntu + Nginx + HTTPS + Systemd), Docker containers, PostgreSQL migration, FFmpeg installation, and disabling `FREE_TESTING_MODE` with real Razorpay/RevenueCat subscription validation.
+- **For DevOps / Production Hosting**: See [HOSTING_AND_DEPLOYMENT_GUIDE.md](./HOSTING_AND_DEPLOYMENT_GUIDE.md) for deploying independently on a VPS (Ubuntu + Nginx + HTTPS + Systemd), Docker containers, PostgreSQL migration, and FFmpeg installation.
 
 ---
 
@@ -312,8 +340,8 @@ Vakalat's modular RAG and FastAPI architecture makes it ready to evolve from a d
 - **🗺️ State-Specific Bare-Act & Amendment Packs**: Support state judicial service (PCS-J) syllabi (e.g., UP, Delhi, Rajasthan, Bihar Rent Control & Revenue Acts) via isolated ChromaDB metadata namespaces.
 
 ### Phase 5 — Production Scale & Enterprise Hardening
+- **Rate limiting and audit logs** for per-IP and per-user usage controls and encrypted audit trails.
 - **⚡ Managed Vector Search & Async Task Queues**: Optional migration from local ChromaDB + SQLite to Qdrant/Pinecone + PostgreSQL, backed by Redis/Celery workers for heavy batch OCR and multi-page PDF grading.
-- **🛡️ Rate Limiting, Audit Logs & Real Payment Webhooks**: Per-IP and per-user rate limiting, encrypted audit trails, and verified Razorpay / Google Play / Apple App Store receipt verification webhooks replacing `FREE_TESTING_MODE`.
 
 ---
 
