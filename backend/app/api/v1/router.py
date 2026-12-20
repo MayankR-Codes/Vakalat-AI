@@ -45,11 +45,11 @@ api_router.include_router(
     tags=["Audio"],
 )
 
-# Mount auth & subscription endpoints → /api/v1/auth/...
+# Mount authentication endpoints → /api/v1/auth/...
 api_router.include_router(
     auth_router,
     prefix="/auth",
-    tags=["Auth & Subscriptions"],
+    tags=["Authentication"],
 )
 
 # Mount Phase 2 Law Tutor endpoints → /api/v1/tutor/...
