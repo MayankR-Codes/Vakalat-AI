@@ -18,21 +18,26 @@ import re
 from typing import Optional
 from urllib.parse import quote
 
-from langchain_core.documents import Document
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
 
-from ..config import GEMINI_MODEL, GOOGLE_API_KEY
+from ..services.gemini import Gemini
+from ..config import GOOGLE_API_KEY
 from ..models.offense import CitationDetail
 from ..models.tutor import TutorExplainResponse
 from ..prompts.tutor_prompts import get_tutor_human_message, get_tutor_system_prompt
 from ..services.law_mapper import lookup_law_mapping, resolve_legacy_to_new
-from ..services.vector_store import VectorStoreService
+from ..services.research_agent import research_statutes
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TOP_K = 5
 TUTOR_TEMPERATURE = 0.2
+SIMPLE_SECTION_QUESTION = re.compile(
+    r"(?:what is |explain |summarize )?"
+    r"(?:(?:BNS|BNSS|BNSA|IPC|CrPC|IEA)\s+(?:section\s+)?\d+[a-z]?|"
+    r"section\s+\d+[a-z]?\s+(?:of\s+)?(?:BNS|BNSS|BNSA|IPC|CrPC|IEA))"
+    r"(?:\(\d+\))?[?.]?",
+    re.IGNORECASE,
+)
 
 TAG_ALIASES = {
     "summary": "summary",
@@ -86,18 +91,7 @@ class TutorChain:
                 "GOOGLE_API_KEY is not set. Add it to your .env file to use Gemini."
             )
 
-        self.llm = ChatGoogleGenerativeAI(
-            model=GEMINI_MODEL,
-            google_api_key=GOOGLE_API_KEY,
-            temperature=TUTOR_TEMPERATURE,
-            convert_system_message_to_human=False,
-        )
-        self.vector_service = VectorStoreService()
-
-        logger.info(
-            f"TutorChain initialised | model={GEMINI_MODEL} | "
-            f"collection={self.vector_service.collection_name}"
-        )
+        self.llm = Gemini(TUTOR_TEMPERATURE)
 
     @staticmethod
     def _parse_query_tag(query: str) -> tuple[str, str]:
@@ -137,86 +131,6 @@ class TutorChain:
                 break
 
         return requested_section, inferred_act
-
-    def _exact_section_lookup(
-        self,
-        section_num: str,
-        act_name: Optional[str] = None,
-    ) -> list[Document]:
-        """
-        Performs exact substring matching in ChromaDB for a requested section number
-        so vector similarity never confuses e.g. Section 304 with Section 117.
-        """
-        if not section_num:
-            return []
-
-        col = self.vector_service.get_vector_store()._collection
-        where_clause = {"act_name": act_name} if act_name else None
-        patterns = [f"{section_num}.", f"Section {section_num}", f"{section_num} ("]
-
-        found_docs: list[Document] = []
-        seen_texts: set[str] = set()
-
-        for pattern in patterns:
-            try:
-                kwargs = {
-                    "where_document": {"$contains": pattern},
-                    "limit": 4,
-                    "include": ["documents", "metadatas"],
-                }
-                if where_clause:
-                    kwargs["where"] = where_clause
-                res = col.get(**kwargs)
-                for doc_text, meta in zip(res.get("documents") or [], res.get("metadatas") or []):
-                    if doc_text and doc_text not in seen_texts:
-                        seen_texts.add(doc_text)
-                        found_docs.append(Document(page_content=doc_text, metadata=meta or {}))
-            except Exception as e:
-                logger.warning(f"Exact section lookup failed for pattern '{pattern}': {e}")
-
-            if len(found_docs) >= 3:
-                break
-
-        return found_docs
-
-    def _retrieve_context(
-        self,
-        query: str,
-        k: int = DEFAULT_TOP_K,
-        act_name: Optional[str] = None,
-        requested_section: str = "",
-    ) -> tuple[str, list]:
-        exact_docs = self._exact_section_lookup(requested_section, act_name=act_name)
-
-        filter_dict = {"act_name": act_name} if act_name else None
-        sim_docs = self.vector_service.similarity_search(
-            query=query,
-            k=k,
-            filter_dict=filter_dict,
-        )
-
-        # Merge exact section matches first, then fill with semantic matches
-        merged_docs: list[Document] = []
-        seen = set()
-        for doc in exact_docs + sim_docs:
-            key = doc.page_content[:120]
-            if key not in seen:
-                seen.add(key)
-                merged_docs.append(doc)
-            if len(merged_docs) >= k:
-                break
-
-        if not merged_docs:
-            return "No specific legal text found in database.", []
-
-        chunks = []
-        for idx, doc in enumerate(merged_docs, 1):
-            meta = doc.metadata or {}
-            act = meta.get("act_name", "Unknown Act")
-            page = meta.get("pages") or meta.get("page") or "N/A"
-            chunks.append(f"[{idx}] {act} (Pages {page}):\n{doc.page_content}")
-
-        return "\n\n".join(chunks), merged_docs
 
     @staticmethod
     def _extract_citations(raw_docs: list) -> list[str]:
@@ -291,6 +205,12 @@ class TutorChain:
         (prioritizing exact section match), and generates the requested format.
         """
         clean_query, mode = self._parse_query_tag(query)
+        llm = (
+            Gemini(TUTOR_TEMPERATURE, small=True)
+            if language == "en" and mode in ("full", "summary", "points")
+            and SIMPLE_SECTION_QUESTION.fullmatch(clean_query)
+            else self.llm
+        )
         requested_section, inferred_act = self._extract_section_and_act(clean_query)
         effective_act = act_name or inferred_act
 
@@ -309,9 +229,9 @@ class TutorChain:
             f"| act={effective_act or 'all'} | query='{clean_query[:60]}'"
         )
 
-        context_str, raw_docs = self._retrieve_context(
+        context_str, raw_docs = await research_statutes(
+            llm,
             query=search_query,
-            k=DEFAULT_TOP_K,
             act_name=effective_act,
             requested_section=requested_section,
         )
@@ -326,7 +246,7 @@ class TutorChain:
         ]
 
         try:
-            response = await self.llm.ainvoke(messages)
+            response = await llm.ainvoke(messages)
             raw_content = response.content
             if isinstance(raw_content, list):
                 raw_content = "".join(
