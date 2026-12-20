@@ -12,6 +12,7 @@ ENV/
 # Vector Database, SQL Databases & Cached Data
 data/chroma_db/
 data/chunks/
+data/postgresql/
 *.db
 *.sqlite
 *.sqlite3
@@ -21,6 +22,10 @@ data/chunks/
 # Test Folder & Test Artifacts
 backend/tests/
 tests/
+!backend/tests/
+backend/tests/*
+!backend/tests/test_request_limits.py
+!backend/tests/test_answer_delivery.py
 .pytest_cache/
 .coverage
 htmlcov/
@@ -50,6 +55,8 @@ Thumbs.db
 !README.md
 !FLUTTER_INTEGRATION_GUIDE.md
 !HOSTING_AND_DEPLOYMENT_GUIDE.md
+!WEBSITE_BUILD_PROMPT.md
+!ROADMAP_IMPLEMENTATION_GUIDE.md
 
 # Node.js / Build Artifacts
 node_modules/
