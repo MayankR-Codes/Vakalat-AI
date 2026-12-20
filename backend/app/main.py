@@ -19,9 +19,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from .api.request_limits import RequestLimits
 from .api.v1.router import api_router
 from .chains.offense_chains import get_offense_chain
-from .config import AUTO_INGEST_ON_EMPTY, FREE_TESTING_MODE, GEMINI_MODEL
+from .config import AUTO_INGEST_ON_EMPTY, GEMINI_MODEL
 from .db.database import init_db
 from .models.offense import HealthResponse
 
@@ -87,7 +88,6 @@ async def lifespan(app: FastAPI):
             logger.info(f"ChromaDB ready — {doc_count:,} legal chunks loaded.")
 
         logger.info(f"Gemini model configured: {GEMINI_MODEL}")
-        logger.info(f"Free testing mode: {FREE_TESTING_MODE}")
         logger.info("Vakalat AI is READY to serve requests.")
 
     except Exception as e:
@@ -155,6 +155,7 @@ app = FastAPI(
 # Allows the Flutter app (running on emulator or real device) to call this API.
 # ─────────────────────────────────────────────────────────────────────────────
 
+app.add_middleware(RequestLimits)
 app.add_middleware(
     CORSMiddleware,
     # Allow all origins in development.
@@ -163,6 +164,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
+    expose_headers=["Retry-After", "X-Cache"],
 )
 
 
@@ -214,7 +216,6 @@ async def root():
         "service": "Vakalat AI Backend",
         "version": "2.0.0",
         "status": "running",
-        "free_testing_mode": FREE_TESTING_MODE,
         "docs": "/docs",
         "openapi": "/openapi.json",
         "health": "/health",
