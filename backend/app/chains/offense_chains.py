@@ -31,9 +31,9 @@ import logging
 import re
 from typing import Optional
 
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import SystemMessage, HumanMessage
 
+from ..services.gemini import Gemini
 from ..config import GOOGLE_API_KEY, GEMINI_MODEL
 from ..models.offense import CitationDetail, LegalSection, OffenseIdentifyResponse
 from ..prompts.offense_prompts import get_system_prompt, get_human_message
@@ -78,12 +78,7 @@ class OffenseChain:
             )
 
         # LangChain Gemini LLM
-        self.llm = ChatGoogleGenerativeAI(
-            model=GEMINI_MODEL,
-            google_api_key=GOOGLE_API_KEY,
-            temperature=GEMINI_TEMPERATURE,
-            convert_system_message_to_human=False,
-        )
+        self.llm = Gemini(GEMINI_TEMPERATURE)
 
         # ChromaDB vector store service (reuses existing Phase 0 service)
         self.vector_service = VectorStoreService()
