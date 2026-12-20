@@ -14,6 +14,7 @@ Endpoints:
 import io
 import logging
 from typing import Optional
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
 
@@ -70,6 +71,8 @@ async def transcribe_audio(
         if filename_lower.endswith(ext):
             suffix = ext
             break
+    else:
+        raise HTTPException(status_code=415, detail="Unsupported audio file extension.")
 
     try:
         audio_bytes = await file.read()
@@ -94,7 +97,7 @@ async def transcribe_audio(
 
     try:
         stt = get_stt_service()
-        result = stt.transcribe(audio_bytes=audio_bytes, suffix=suffix)
+        result = await run_in_threadpool(stt.transcribe, audio_bytes=audio_bytes, suffix=suffix)
 
         if not result.text.strip():
             logger.warning("Whisper transcribed empty speech from audio.")
