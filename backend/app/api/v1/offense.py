@@ -11,7 +11,8 @@ Endpoints:
 import logging
 from typing import Optional
 from urllib.parse import quote
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
+from starlette.concurrency import run_in_threadpool
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 
 from ...models.offense import OffenseIdentifyRequest, OffenseIdentifyResponse
 from ...chains.offense_chains import get_offense_chain
@@ -19,6 +20,13 @@ from ...services.law_mapper import lookup_law_mapping
 from ...services.stt_service import get_stt_service
 
 SUPPORTED_LANGS = ("en", "hi", "hinglish")
+
+from sqlalchemy.orm import Session
+from ...db.database import get_db
+from ...api.deps import get_optional_user, get_current_user
+from ...models.user import User
+from ...models.history import HistoryItem, OffenseTurn, list_turns, save_turn
+from ...services.answer_cache import answer_cache
 
 logger = logging.getLogger(__name__)
 
@@ -48,18 +56,29 @@ SUPPORTED_AUDIO_EXTENSIONS = {
 )
 async def identify_offense(
     request: OffenseIdentifyRequest,
+    response: Response,
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
 ) -> OffenseIdentifyResponse:
     """
     Main offense identification endpoint.
     Runs the full RAG pipeline: ChromaDB → Gemini → structured JSON.
     """
     try:
-        chain = get_offense_chain()
-        result = await chain.identify(
-            query=request.query,
-            language=request.language or "en",
-            filter_act=request.filter_act,
+        language = request.language or "en"
+        key = (
+            ("offense", current_user.id, request.query.strip(), language, request.filter_act)
+            if current_user else None
         )
+        result, cache_status = await answer_cache.resolve(
+            key, lambda: get_offense_chain().identify(
+                query=request.query, language=language, filter_act=request.filter_act,
+            ),
+        )
+        if current_user:
+            save_turn(db, OffenseTurn, current_user.id, request.query, language, "text", result)
+        response.headers["X-Cache"] = cache_status
+        response.headers["Cache-Control"] = "private, no-store"
         return result
 
     except RuntimeError as e:
@@ -112,6 +131,8 @@ async def identify_offense_voice(
         default=None,
         description="Optional filter for specific Indian Act (e.g. 'BNS', 'POCSO', 'IT Act').",
     ),
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
 ) -> OffenseIdentifyResponse:
     """
     Voice-based offense identification:
@@ -130,6 +151,8 @@ async def identify_offense_voice(
         if filename_lower.endswith(ext):
             suffix = ext
             break
+    else:
+        raise HTTPException(status_code=415, detail="Unsupported audio file extension.")
 
     try:
         audio_bytes = await file.read()
@@ -155,7 +178,7 @@ async def identify_offense_voice(
     # 1. Speech-to-Text via Whisper
     try:
         stt = get_stt_service()
-        transcription = stt.transcribe(audio_bytes=audio_bytes, suffix=suffix)
+        transcription = await run_in_threadpool(stt.transcribe, audio_bytes=audio_bytes, suffix=suffix)
     except Exception as e:
         logger.error(f"Voice transcription failed: {e}")
         raise HTTPException(
@@ -233,6 +256,8 @@ async def identify_offense_voice(
     safe_text = quote(spoken_summary[:1000])
     result.audio_url = f"/api/v1/audio/synthesize?text={safe_text}&language={chosen_lang}"
 
+    if current_user:
+        save_turn(db, OffenseTurn, current_user.id, query_text, chosen_lang, "voice", result)
     return result
 
 
@@ -253,3 +278,13 @@ def map_old_new_law(
     """Converts between IPC/CrPC/IEA sections and BNS/BNSS/BNSA sections."""
     matches = lookup_law_mapping(act=act, section=section, query=query)
     return {"query": query or f"{act or ''} {section or ''}".strip(), "count": len(matches), "mappings": matches}
+
+
+@offense_router.get("/history", response_model=list[HistoryItem])
+def get_offense_history(
+    limit: int = Query(20, ge=1, le=100),
+    before_id: int | None = Query(None, ge=1),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return list_turns(db, OffenseTurn, current_user.id, limit, before_id)
