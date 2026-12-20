@@ -12,9 +12,9 @@ import re
 from typing import Optional
 
 from langchain_core.messages import SystemMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
 
-from ..config import GEMINI_MODEL, GOOGLE_API_KEY
+from ..services.gemini import Gemini
+from ..config import GOOGLE_API_KEY
 from ..models.quiz import IRACBreakdown, IRACPillarScore
 from ..prompts.quiz_prompts import (
     get_grader_human_message,
@@ -41,12 +41,7 @@ class QuizChain:
                 "GOOGLE_API_KEY is not set. Add it to your .env file to use Gemini."
             )
 
-        self.llm = ChatGoogleGenerativeAI(
-            model=GEMINI_MODEL,
-            google_api_key=GOOGLE_API_KEY,
-            temperature=0.15,
-            convert_system_message_to_human=False,
-        )
+        self.llm = Gemini(0.15)
         self.vector_service = VectorStoreService()
 
     @staticmethod
