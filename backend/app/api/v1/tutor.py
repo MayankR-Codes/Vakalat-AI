@@ -1,7 +1,7 @@
 """
 Vakalat AI — Law Tutor API Endpoints (Phase 2)
 ===============================================
-Subscription-protected endpoints for law students:
+Free, authenticated endpoints for law students:
     POST /api/v1/tutor/explain          ← Explain any law/section (supports \\summary, \\points, etc.)
     POST /api/v1/tutor/quiz/generate    ← Generate 5 exam questions on a topic
     POST /api/v1/tutor/quiz/grade       ← Grade typed text answers & save score
@@ -11,11 +11,14 @@ Subscription-protected endpoints for law students:
 
 import json
 import logging
+from io import BytesIO
 from typing import List
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from PIL import Image, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
-from ...api.deps import require_subscription
+from ...api.deps import get_current_user
 from ...chains.quiz_chain import get_quiz_chain
 from ...chains.tutor_chain import get_tutor_chain
 from ...db.database import get_db
@@ -36,6 +39,9 @@ from ...models.user import User
 from ...services.ocr_service import get_ocr_service
 from ...services.stt_service import get_stt_service
 
+from ...models.history import HistoryItem, TutorTurn, list_turns, save_turn
+from ...services.answer_cache import answer_cache
+
 logger = logging.getLogger(__name__)
 
 tutor_router = APIRouter()
@@ -49,6 +55,24 @@ IMAGE_MIME_TYPES = {
 }
 
 
+def validate_answer_file(data: bytes, ext: str) -> None:
+    if len(data) > 25 * 1024 * 1024:
+        raise HTTPException(413, "Answer file exceeds 25 MiB.")
+    if ext not in IMAGE_MIME_TYPES:
+        return
+    try:
+        with Image.open(BytesIO(data)) as image:
+            if Image.MIME.get(image.format) != IMAGE_MIME_TYPES[ext]:
+                raise HTTPException(415, "Image content does not match its file extension.")
+            if image.width * image.height > 20_000_000 or getattr(image, "n_frames", 1) != 1:
+                raise HTTPException(413, "Upload one still image of at most 20 megapixels.")
+            image.verify()
+    except Image.DecompressionBombError as exc:
+        raise HTTPException(413, "Image dimensions are too large.") from exc
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
+        raise HTTPException(415, "The uploaded image could not be read.") from exc
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # SPRINT 2.2 — LAW EXPLAINER
 # ─────────────────────────────────────────────────────────────────────────────
@@ -57,7 +81,7 @@ IMAGE_MIME_TYPES = {
     "/explain",
     response_model=TutorExplainResponse,
     status_code=status.HTTP_200_OK,
-    summary="Explain Law or Section (Subscription Required)",
+    summary="Explain Law or Section (Sign-in Required)",
     description=(
         "Explains any Indian law, Act, or section. Supports tag modifiers in `query` "
         "(`\\summary`, `\\points`, `\\quotes`, `\\example`, `\\punishment`, or full by default)."
@@ -65,15 +89,23 @@ IMAGE_MIME_TYPES = {
 )
 async def explain_law(
     request: TutorExplainRequest,
-    current_user: User = Depends(require_subscription),
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> TutorExplainResponse:
     try:
-        chain = get_tutor_chain()
-        return await chain.explain(
-            query=request.query,
-            language=request.language or "en",
-            include_audio=request.include_audio if request.include_audio is not None else True,
+        language = request.language or "en"
+        include_audio = request.include_audio is not False
+        key = ("tutor", current_user.id, request.query.strip(), language, include_audio)
+        result, cache_status = await answer_cache.resolve(
+            key, lambda: get_tutor_chain().explain(
+                query=request.query, language=language, include_audio=include_audio,
+            ),
         )
+        save_turn(db, TutorTurn, current_user.id, request.query, language, "text", result)
+        response.headers["X-Cache"] = cache_status
+        response.headers["Cache-Control"] = "private, no-store"
+        return result
     except RuntimeError as e:
         logger.error(f"AI service error in /tutor/explain: {e}")
         raise HTTPException(
@@ -106,7 +138,7 @@ async def explain_law(
 )
 async def generate_quiz(
     request: QuizGenerateRequest,
-    current_user: User = Depends(require_subscription),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> QuizGenerateResponse:
     """Generates 5 exam-style questions for a given law/section and stores the session."""
@@ -161,7 +193,7 @@ async def generate_quiz(
 )
 async def grade_text_quiz(
     request: QuizGradeTextRequest,
-    current_user: User = Depends(require_subscription),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> QuizGradeResponse:
     """Grades typed student answers against the stored model answers and saves the attempt."""
@@ -250,7 +282,7 @@ async def grade_file_answer(
     session_id: int = Form(...),
     question_number: int = Form(..., ge=1, le=5),
     file: UploadFile = File(...),
-    current_user: User = Depends(require_subscription),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> QuestionGradeResult:
     """Grades a single answer submitted as an audio recording or handwritten photo."""
@@ -280,6 +312,7 @@ async def grade_file_answer(
     fname_lower = file.filename.lower()
     ext = "." + fname_lower.rsplit(".", 1)[-1] if "." in fname_lower else ""
 
+    await run_in_threadpool(validate_answer_file, file_bytes, ext)
     if ext in IMAGE_MIME_TYPES:
         input_mode = "image"
         ocr = get_ocr_service()
@@ -290,7 +323,7 @@ async def grade_file_answer(
     elif ext in AUDIO_EXTENSIONS:
         input_mode = "audio"
         stt = get_stt_service()
-        transcription = stt.transcribe(audio_bytes=file_bytes, suffix=ext)
+        transcription = await run_in_threadpool(stt.transcribe, audio_bytes=file_bytes, suffix=ext)
         extracted_answer = transcription.text.strip()
     else:
         raise HTTPException(
@@ -347,7 +380,7 @@ async def grade_file_answer(
     summary="Get Student Quiz Score History",
 )
 def get_quiz_history(
-    current_user: User = Depends(require_subscription),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> List[QuizHistoryItem]:
     """Returns the authenticated student's past quiz attempts and scores."""
@@ -392,7 +425,7 @@ def get_quiz_history(
 )
 async def irac_coach_text(
     request: IRACCoachRequest,
-    current_user: User = Depends(require_subscription),
+    current_user: User = Depends(get_current_user),
 ) -> QuestionGradeResult:
     chain = get_quiz_chain()
     graded = await chain.grade_single_answer(
@@ -427,7 +460,7 @@ async def irac_coach_file(
     question_text: str = Form(..., min_length=5, max_length=3000),
     language: str = Form(default="en", pattern="^(en|hi|hinglish)$"),
     file: UploadFile = File(...),
-    current_user: User = Depends(require_subscription),
+    current_user: User = Depends(get_current_user),
 ) -> QuestionGradeResult:
     if not file.filename:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing filename.")
@@ -438,6 +471,7 @@ async def irac_coach_file(
     fname_lower = file.filename.lower()
     ext = "." + fname_lower.rsplit(".", 1)[-1] if "." in fname_lower else ""
 
+    await run_in_threadpool(validate_answer_file, file_bytes, ext)
     if ext in IMAGE_MIME_TYPES:
         input_mode = "image"
         extracted_answer = await get_ocr_service().extract_text(
@@ -446,7 +480,7 @@ async def irac_coach_file(
         )
     elif ext in AUDIO_EXTENSIONS:
         input_mode = "audio"
-        transcription = get_stt_service().transcribe(audio_bytes=file_bytes, suffix=ext)
+        transcription = await run_in_threadpool(get_stt_service().transcribe, audio_bytes=file_bytes, suffix=ext)
         extracted_answer = transcription.text.strip()
     else:
         raise HTTPException(
@@ -481,3 +515,13 @@ async def irac_coach_file(
         improvement_advice=graded["improvement_advice"],
         model_answer=graded["model_answer"],
     )
+
+
+@tutor_router.get("/history", response_model=list[HistoryItem])
+def get_tutor_history(
+    limit: int = Query(20, ge=1, le=100),
+    before_id: int | None = Query(None, ge=1),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return list_turns(db, TutorTurn, current_user.id, limit, before_id)
