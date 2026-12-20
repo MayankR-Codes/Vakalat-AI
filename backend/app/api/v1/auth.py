@@ -1,25 +1,11 @@
-"""
-Vakalat AI — Auth & Subscription API Endpoints
-================================================
-Handles user registration, JWT login, profile, and subscription status.
-
-Endpoints:
-    POST /api/v1/auth/register           ← Create new user account
-    POST /api/v1/auth/login              ← Authenticate & receive JWT token
-    GET  /api/v1/auth/me                 ← Get current user profile
-    POST /api/v1/auth/subscribe          ← Activate subscription plan
-    GET  /api/v1/auth/tutor-access-check ← Verify Phase 2 paywall access
-"""
-
-from datetime import datetime, timedelta, timezone
+"""Free account registration, sign-in, and profile endpoints."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from ...api.deps import get_current_user, require_subscription
+from ...api.deps import get_current_user
 from ...db.database import get_db
 from ...models.user import (
-    SubscriptionRequest,
     TokenResponse,
     User,
     UserCreate,
@@ -95,43 +81,10 @@ def login_user(request: UserLogin, db: Session = Depends(get_db)):
     summary="Get Current User Profile",
 )
 def get_me(current_user: User = Depends(get_current_user)):
-    """Returns the authenticated user's profile and subscription status."""
+    """Returns the authenticated user's profile."""
     return UserResponse.model_validate(current_user)
 
 
-@auth_router.post(
-    "/subscribe",
-    response_model=UserResponse,
-    status_code=status.HTTP_200_OK,
-    summary="Activate Subscription Plan",
-)
-def activate_subscription(
-    request: SubscriptionRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """
-    Activates a monthly (30 days) or yearly (365 days) subscription.
-    In production, this is triggered after Razorpay/Stripe webhook verification.
-    """
-    days = 365 if request.plan == "yearly" else 30
-    current_user.is_subscribed = True
-    current_user.subscription_plan = request.plan
-    current_user.subscription_expires_at = datetime.now(timezone.utc) + timedelta(days=days)
-    db.commit()
-    db.refresh(current_user)
-    return UserResponse.model_validate(current_user)
-
-
-@auth_router.get(
-    "/tutor-access-check",
-    status_code=status.HTTP_200_OK,
-    summary="Verify Phase 2 Paywall Access",
-)
-def check_tutor_access(current_user: User = Depends(require_subscription)):
-    """Protected endpoint to verify active subscription for Law Tutor AI."""
-    return {
-        "access": True,
-        "plan": current_user.subscription_plan,
-        "expires_at": current_user.subscription_expires_at,
-    }
+@auth_router.get("/tutor-access-check", summary="Check signed-in tutor access")
+def check_tutor_access(current_user: User = Depends(get_current_user)):
+    return {"access": True}
