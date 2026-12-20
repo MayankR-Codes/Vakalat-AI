@@ -1,7 +1,7 @@
 """
 Vakalat AI — SQLAlchemy Database Setup
 ======================================
-Supports SQLite (default for local development) and PostgreSQL (production).
+PostgreSQL application storage with support for existing SQLite installations.
 Configure via DATABASE_URL in .env.
 """
 
@@ -13,7 +13,7 @@ from ..config import DATABASE_URL
 # SQLite requires check_same_thread=False; PostgreSQL benefits from pool_recycle
 is_sqlite = DATABASE_URL.startswith("sqlite")
 connect_args = {"check_same_thread": False} if is_sqlite else {}
-engine_kwargs = {"pool_pre_ping": True}
+engine_kwargs = {"pool_pre_ping": True, "hide_parameters": True}
 if not is_sqlite:
     engine_kwargs["pool_recycle"] = 1800
 
@@ -45,5 +45,5 @@ def init_db():
     Called on FastAPI application startup.
     """
     # Import models so Base.metadata registers all tables
-    from ..models import user, quiz  # noqa: F401
+    from ..models import user, quiz, history  # noqa: F401
     Base.metadata.create_all(bind=engine)
