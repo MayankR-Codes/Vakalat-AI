@@ -54,9 +54,12 @@ LOCAL_EMBEDDING_MODEL = os.getenv("LOCAL_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
 
 # LLM Model Configuration
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+GEMINI_SMALL_MODEL = os.getenv("GEMINI_SMALL_MODEL", "gemini-3.1-flash-lite").strip()
+GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite").strip()
+ANSWER_CACHE_TTL_SECONDS = max(0, int(os.getenv("ANSWER_CACHE_TTL_SECONDS", "900")))
 
-# Database Configuration (SQLite default, override with PostgreSQL URL in .env)
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DATA_DIR / 'vakalat.db'}").strip()
+# Application database (local libpq defaults unless DATABASE_URL is set)
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql:///vakalat_db").strip()
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
@@ -64,6 +67,3 @@ if DATABASE_URL.startswith("postgres://"):
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "vakalat-dev-secret-change-in-production")
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))  # 24 hours
-
-# Testing Mode: bypasses Phase 2 subscription paywall for all authenticated users
-FREE_TESTING_MODE = os.getenv("FREE_TESTING_MODE", "true").strip().lower() == "true"
