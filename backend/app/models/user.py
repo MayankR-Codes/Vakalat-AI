@@ -1,11 +1,6 @@
-"""
-Vakalat AI — User & Subscription Models
-=========================================
-SQLAlchemy ORM model for users/subscriptions + Pydantic v2 schemas for Auth API.
-"""
+"""User account and authentication models."""
 
 from datetime import datetime, timezone
-from typing import Optional
 
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import Boolean, Column, DateTime, Integer, String
@@ -19,7 +14,7 @@ from ..db.database import Base
 
 class User(Base):
     """
-    User account & subscription status table.
+    User account table.
     """
     __tablename__ = "users"
 
@@ -29,9 +24,8 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
 
     is_active = Column(Boolean, default=True, nullable=False)
-    is_subscribed = Column(Boolean, default=False, nullable=False)
-    subscription_plan = Column(String(50), nullable=True)  # e.g. 'monthly', 'yearly'
-    subscription_expires_at = Column(DateTime(timezone=True), nullable=True)
+    # Older databases require a value on insert for this non-null column.
+    _legacy_subscription = Column("is_subscribed", Boolean, default=False, nullable=False)
 
     created_at = Column(
         DateTime(timezone=True),
@@ -63,9 +57,6 @@ class UserResponse(BaseModel):
     email: EmailStr
     full_name: str
     is_active: bool
-    is_subscribed: bool
-    subscription_plan: Optional[str] = None
-    subscription_expires_at: Optional[datetime] = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -76,8 +67,3 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
-
-
-class SubscriptionRequest(BaseModel):
-    """Request body to activate a subscription plan (dev/webhook)."""
-    plan: str = Field(..., pattern="^(monthly|yearly)$", description="'monthly' or 'yearly'")
