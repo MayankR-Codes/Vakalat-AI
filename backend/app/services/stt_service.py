@@ -18,7 +18,8 @@ import tempfile
 from dataclasses import dataclass
 from typing import Optional
 
-from ..config import GEMINI_MODEL, GOOGLE_API_KEY
+from ..config import GOOGLE_API_KEY
+from .gemini import Gemini
 
 logger = logging.getLogger(__name__)
 
@@ -66,12 +67,7 @@ class STTService:
 
     def _get_gemini_llm(self):
         if self._gemini_llm is None and GOOGLE_API_KEY:
-            from langchain_google_genai import ChatGoogleGenerativeAI
-            self._gemini_llm = ChatGoogleGenerativeAI(
-                model=GEMINI_MODEL,
-                google_api_key=GOOGLE_API_KEY,
-                temperature=0.0,
-            )
+            self._gemini_llm = Gemini(0.0)
         return self._gemini_llm
 
     def _load_whisper_model(self):
