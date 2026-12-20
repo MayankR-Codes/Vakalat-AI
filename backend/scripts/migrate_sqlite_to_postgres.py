@@ -29,14 +29,14 @@ import os
 import sys
 from pathlib import Path
 
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, func, inspect, select, text
 from sqlalchemy.engine import Engine
 
 # Support both module execution and direct CLI script execution
 try:
     from ..app.config import DATA_DIR, DATABASE_URL
     from ..app.db.database import Base
-    from ..app.models import quiz, user  # noqa: F401
+    from ..app.models import history, quiz, user  # noqa: F401
 except ImportError:
     CURRENT_DIR = Path(__file__).resolve().parent
     BACKEND_DIR = CURRENT_DIR.parent
@@ -45,7 +45,7 @@ except ImportError:
 
     from app.config import DATA_DIR, DATABASE_URL
     from app.db.database import Base
-    from app.models import quiz, user  # noqa: F401
+    from app.models import history, quiz, user  # noqa: F401
 
 
 def normalize_postgres_url(url: str) -> str:
@@ -79,7 +79,11 @@ def count_rows(engine: Engine) -> dict[str, int]:
     """Returns row counts for every table registered in Base.metadata."""
     counts: dict[str, int] = {}
     with engine.connect() as conn:
+        available = set(inspect(conn).get_table_names())
         for table in Base.metadata.sorted_tables:
+            if table.name not in available:
+                counts[table.name] = 0
+                continue
             total = conn.execute(select(func.count()).select_from(table)).scalar() or 0
             counts[table.name] = int(total)
     return counts
@@ -121,7 +125,6 @@ def migrate_sqlite_to_postgres(
         source_url,
         connect_args={"check_same_thread": False} if source_url.startswith("sqlite") else {},
     )
-    Base.metadata.create_all(bind=source_engine)
     source_counts = count_rows(source_engine)
 
     print("Source tables & row counts:")
@@ -146,6 +149,9 @@ def migrate_sqlite_to_postgres(
                 target_conn.execute(text(f"TRUNCATE TABLE {table_names} RESTART IDENTITY CASCADE"))
 
         for table in Base.metadata.sorted_tables:
+            if not source_counts[table.name]:
+                inserted_counts[table.name] = 0
+                continue
             rows = source_conn.execute(select(table)).mappings().all()
             if not rows:
                 inserted_counts[table.name] = 0
