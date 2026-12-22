@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: vakalat-backend
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: EMBEDDING_PROVIDER
+        value: local
+      - key: AUTO_INGEST_ON_EMPTY
+        value: "false"
+      - key: AI_MAX_CONCURRENT
+        value: "1"

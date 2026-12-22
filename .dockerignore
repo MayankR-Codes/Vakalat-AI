@@ -1,0 +1,13 @@
+**
+!requirements.txt
+!backend/
+!backend/**
+!data/
+!data/Acts/
+!data/Acts/*.pdf
+
+**/.env*
+**/*.env
+**/__pycache__/
+**/*.pyc
+backend/tests/

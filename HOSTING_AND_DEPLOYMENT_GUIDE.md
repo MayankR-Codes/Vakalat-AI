@@ -71,54 +71,22 @@ If you already have users or quiz history in local SQLite (`data/vakalat.db`) an
 
 ---
 
-## 3. Production `Dockerfile`
+## 3. Docker image
 
-Create a `Dockerfile` in the project root (`Vakalat gemini/Dockerfile`):
-
-```dockerfile
-FROM python:3.10-slim
-
-# Install ffmpeg (required for mobile .m4a/.aac audio decoding) and build tools
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg \
-    build-essential \
-    && rm -rf /var/lib/apt/lists/*
-
-WORKDIR /app
-
-# Install Python dependencies
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-# Copy backend code and legal Acts
-COPY backend/ ./backend/
-COPY data/ ./data/
-
-# Pre-build ChromaDB from data/Acts/*.pdf during image build (safe if already ignored in Git)
-RUN python backend/scripts/ingest_pdfs.py --no-save-chunks
-
-WORKDIR /app/backend
-
-EXPOSE 8000
-
-# Run FastAPI with Uvicorn
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
-```
-
-> **Why `--workers 1`?** Each worker loads `all-MiniLM-L6-v2` (~400 MB RAM) and ChromaDB into memory. On a 2–4 GB server, 1 async worker handles high concurrency via FastAPI's `async` event loop without running out of RAM.
+The [Dockerfile](Dockerfile) installs FFmpeg and CPU PyTorch, caches the local embedding model, and builds the ChromaDB index from the tracked Act PDFs. A container starts with the baked index and binds one Uvicorn worker to `PORT`, with a default of 8000 for local Docker runs. Rebuild the image when the Acts change.
 
 ---
 
 ## 4. Cloud Hosting Options
 
-### Option A — Deploy on Railway or Render (Fastest, Zero Server Maintenance)
+### Option A — Render Free with the existing Neon database
 
-1. **Push your repository** (code + `Dockerfile` + `requirements.txt` + `data/Acts/`) to GitHub.
-   - Note: `data/chroma_db/` (~107 MB) and `*.db` files are intentionally ignored in `.gitignore`. Since all 26 Act PDFs in `data/Acts/` are tracked in Git, `Dockerfile` pre-indexes ChromaDB during image build (`ingest_pdfs.py --no-save-chunks`), and if you mount an empty Persistent Volume at `/app/data`, FastAPI automatically detects `doc_count == 0` (`AUTO_INGEST_ON_EMPTY=true`) and indexes all 26 Acts on first boot while `init_db()` creates database tables automatically.
-2. **Add a Managed PostgreSQL database** (1-click in Railway/Render) and copy its `DATABASE_URL` into environment variables.
-3. **Set all environment variables** from Section 2 in the Railway/Render dashboard (`GOOGLE_API_KEY`, `JWT_SECRET_KEY`, etc.).
-4. **Select a plan with at least 2 GB – 4 GB RAM** (512 MB free tiers will OOM when loading PyTorch + SentenceTransformer).
-5. Railway/Render automatically gives you an **HTTPS URL** like `https://vakalat-ai-backend.up.railway.app`.
+1. Push the backend repository, including [render.yaml](render.yaml), the Dockerfile, and the Act PDFs, to GitHub.
+2. In the Render Dashboard, choose **New → Blueprint** and select the backend repo and branch. Render reads `render.yaml` from the repo root and provisions one Free Docker web service in Singapore.
+3. Supply the secret values in Render. Use the existing pooled Neon URL for `DATABASE_URL` so user accounts, chats, and quiz attempts stay in the same database. Supply the current `GOOGLE_API_KEY` and `JWT_SECRET_KEY` from the backend's private configuration.
+4. After the service goes live, open its HTTPS URL with `/health` appended and check for HTTP 200. Set `VAKALAT_API_BASE_URL` in the Next.js frontend's environment to the resulting backend URL, without an `/api/v1` suffix, and restart or redeploy the frontend.
+
+The Blueprint uses the image's baked index and caps model processing at one concurrent AI request. Render Free can sleep when idle, and its 512 MB memory limit can still affect local embeddings and the Whisper fallback. Check the Render logs and memory metrics during the first Tutor and audio requests. [Render Free limits](https://render.com/docs/free)
 
 ---
 
