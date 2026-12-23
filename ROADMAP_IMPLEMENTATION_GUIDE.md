@@ -213,4 +213,4 @@ Create `backend/tests/evals/dataset.jsonl` (~100–150 curated cases across tags
 - **Containerization:** Add `Dockerfile`, `docker-compose.yml` (FastAPI + PostgreSQL + Redis + optional Langfuse), and `.dockerignore`.
 - **Deployment health probes:** Split `/health` into `/health/live` (fast process check) and `/health/ready` (verifies PostgreSQL, ChromaDB document count > 0, and Redis connectivity).
 - **Automated ingestion & indexing job:** Add a CLI/versioned manifest for `ingest_pdfs.py` tracking PDF SHA-256 hashes so only changed Acts are re-embedded and `CORPUS_VERSION` increments automatically.
-- **Frontend application:** Build `frontend/` (Next.js App Router + TypeScript + Tailwind) following `WEBSITE_BUILD_PROMPT.md` (and add the missing `/api/v1/tutor/history` and `/api/v1/offense/history` routes to its API table).
+- **Frontend integration:** Continue development in the [Vakalat website repository](https://github.com/MayankR-Codes/Vakaalat-AI-Frontend). The website proxy already connects to the Tutor and Offense history endpoints.

@@ -12,6 +12,8 @@ import jwt
 
 from ..config import ACCESS_TOKEN_EXPIRE_MINUTES, JWT_ALGORITHM, JWT_SECRET_KEY
 
+BCRYPT_MAX_PASSWORD_BYTES = 72
+
 
 def hash_password(password: str) -> str:
     """Hashes a plain-text password using bcrypt."""
@@ -21,8 +23,9 @@ def hash_password(password: str) -> str:
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verifies a plain-text password against a bcrypt hash."""
+    # Older bcrypt versions truncated long inputs when creating these hashes.
     return bcrypt.checkpw(
-        plain_password.encode("utf-8"),
+        plain_password.encode("utf-8")[:BCRYPT_MAX_PASSWORD_BYTES],
         hashed_password.encode("utf-8"),
     )
 

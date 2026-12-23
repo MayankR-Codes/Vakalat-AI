@@ -14,6 +14,7 @@ from ...models.user import (
     UserResponse,
 )
 from ...services.auth_service import (
+    BCRYPT_MAX_PASSWORD_BYTES,
     create_access_token,
     hash_password,
     verify_password,
@@ -31,6 +32,12 @@ auth_router.include_router(google_router)
 )
 def register_user(request: UserCreate, db: Session = Depends(get_db)):
     """Creates a new user account and returns a JWT access token."""
+    if len(request.password.encode("utf-8")) > BCRYPT_MAX_PASSWORD_BYTES:
+        raise HTTPException(
+            status_code=422,
+            detail="Password must be at most 72 bytes when encoded as UTF-8.",
+        )
+
     existing = db.query(User).filter(User.email == request.email).first()
     if existing:
         raise HTTPException(

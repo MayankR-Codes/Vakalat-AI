@@ -8,7 +8,6 @@
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Gemini](https://img.shields.io/badge/Google_Gemini-3.5_Flash_Lite-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/)
 [![ChromaDB](https://img.shields.io/badge/ChromaDB-12,239_Chunks-FF6F00?style=for-the-badge)](https://www.trychroma.com/)
-[![Flutter Ready](https://img.shields.io/badge/Flutter-API_Ready-02569B?style=for-the-badge&logo=flutter&logoColor=white)](./FLUTTER_INTEGRATION_GUIDE.md)
 
 *Built for everyday citizens navigating legal emergencies, and for LLB / Judiciary (PCS-J, CLAT PG) aspirants mastering Indian statutes.*
 
@@ -18,6 +17,12 @@
 
 ---
 
+## Website integration
+
+The Vakalat Next.js website uses this FastAPI backend for account registration and login, Offense Identifier, Law Tutor, audio, quizzes, IRAC grading, and private histories. The frontend's server-side API proxy forwards requests to the Render service. The backend connects to PostgreSQL on Neon for accounts, histories, and quizzes. [Website source](https://github.com/MayankR-Codes/Vakaalat-AI-Frontend) · [Live API](https://vakalat-backend.onrender.com) · [API docs](https://vakalat-backend.onrender.com/docs)
+
+Set `VAKALAT_API_BASE_URL=https://vakalat-backend.onrender.com`, `WEB_ORIGIN` to the website's exact origin, and `WEB_SESSION_KEY` on the frontend host. For a local backend, set the base URL to `http://127.0.0.1:8000`. Store `DATABASE_URL`, `GOOGLE_API_KEY`, and `JWT_SECRET_KEY` in the backend environment.
+
 ## 🎯 Vision & Problem Statement
 
 Legal literacy in India faces three critical barriers:
@@ -25,29 +30,29 @@ Legal literacy in India faces three critical barriers:
 2. **Language & Accessibility Barriers**: Everyday legal incidents are rarely described in formal English legal jargon—people speak naturally in **Hindi** or mixed **Hinglish** (*"Mere bhai ke saath UPI pe fraud hua hai"*).
 3. **AI Hallucination Risk in Law**: Standard LLMs invent non-existent section numbers and fake punishments. High-stakes legal tools must cite **exact, verifiable bare-act pages** and refuse out-of-domain queries instead of guessing.
 
-**Vakalat** solves all three by combining a **Retrieval-Augmented Generation (RAG)** pipeline over **26 official bare-act PDFs**, a bidirectional **Old Law ↔ New Law Mapper**, a **Cross-Lingual Voice Pipeline** (`en`, `hi`, `hinglish`), **Verified-Only Citation Extraction**, and a strict **Judicial IRAC Coach** for law students.
+Vakalat combines retrieval-augmented generation over 26 bare-act PDFs, an old-to-new law mapper, voice input in English, Hindi, and Hinglish, source excerpts, and an IRAC coach for law students.
 
 ---
 
 ## 🏗️ System Architecture
 
-Vakalat is built as a clean, stateless **FastAPI REST Backend** designed for mobile integration (Flutter / iOS / Android), backed by local vector search, SQL persistence, and multimodal AI services.
+Vakalat uses a FastAPI backend with a Next.js website, ChromaDB for statute retrieval, and PostgreSQL for application data.
 
 ```mermaid
 flowchart TD
-    Client["📱 Flutter Mobile App (Client)"] -->|"HTTPS / JSON / Multipart"| Gateway["⚡ FastAPI API Gateway (uvicorn)"]
+    Client["Next.js website and API proxy"] -->|"HTTPS / JSON / Multipart"| Gateway["FastAPI on Render"]
 
     Gateway --> Auth["🔐 JWT Authentication (HS256 / bcrypt)"]
-    Auth --> DB[("🗄️ PostgreSQL (accounts, quizzes, chat histories)")]
+    Auth --> DB[("Neon Postgres (accounts, quizzes, chat histories)")]
 
     Gateway --> Engine1["🛡️ Model 1: Public Offense Identifier"]
     Gateway --> Engine2["🎓 Model 2: Free Law Tutor & Exam Coach"]
-    Gateway --> Audio["🎙️ Audio Pipeline (Whisper STT + Edge-TTS)"]
+    Gateway --> Audio["Audio pipeline (Gemini STT, Whisper fallback, Edge-TTS)"]
 
     Engine1 --> LangCheck{"Query in Hindi / Hinglish?"}
     Engine2 --> LangCheck
     LangCheck -->|"Yes"| Translate["🌐 Gemini Query Translator (to Formal English Legal Terms)"]
-    LangCheck -->|"No (en)"| Retriever["🔍 Hybrid Bare-Act Retriever"]
+    LangCheck -->|"No (en)"| Retriever["Bare-act vector retrieval"]
     Translate --> Retriever
 
     Engine2 --> ExactMatch["🎯 Exact Section & Act Filter (ChromaDB where_document)"]
@@ -59,10 +64,10 @@ flowchart TD
     Guard -->|"Grounded Context"| LLM["🧠 Gemini 3.5 Flash Lite Reasoning Engine"]
 
     LLM --> Mapper["🔄 Bidirectional Law Mapper (IPC/CrPC/IEA ↔ BNS/BNSS/BNSA)"]
-    LLM --> Citations["📌 Verified-Only Citation Builder (Exact PDF Snippets)"]
-    Engine2 --> Vision["👁️ Gemini Vision OCR (Handwritten / PDF Answer Sheets)"]
+    LLM --> Citations["Statutory citations with retrieved excerpts"]
+    Engine2 --> Vision["Gemini Vision OCR for handwritten answer images"]
 
-    Mapper --> Response["📦 Structured JSON + Optional Base64 MP3 Audio"]
+    Mapper --> Response["Structured JSON with optional audio"]
     Citations --> Response
     Vision --> LLM
     Audio --> Response
@@ -78,9 +83,9 @@ Because the vector embeddings (`all-MiniLM-L6-v2`) operate in English vector spa
 - **Step 2 (Vector + Metadata Retrieval)**: ChromaDB retrieves the most relevant chunks alongside exact source file names and PDF page numbers.
 - **Step 3 (Localized Generation & Voice)**: Gemini generates the structured legal response in the user's requested language (`en`, `hi`, or natural `hinglish`), and **Edge-TTS** synthesizes natural Indian-accented audio (`en-IN-NeerjaNeural`, `hi-IN-SwaraNeural`, or `en-IN-NeerjaExpressiveNeural`).
 
-### 2. Exact Section Matching (Zero Section Confusion)
+### 2. Exact section matching
 In standard semantic search, searching `"Section 304 BNS"` can accidentally rank chunks that mention `"304"` tangentially alongside unrelated sections.
-- Vakalat parses explicit **Section/Article numbers** and **Act names** from the user's Law Tutor query and runs a targeted ChromaDB `where_document` filter (`$contains`) first, guaranteeing that exact bare-act provisions are injected at the top of the prompt context before semantic fallback fills supporting context.
+- Vakalat parses explicit **Section/Article numbers** and **Act names** from the user's Law Tutor query and prioritizes matching bare-act passages before semantic retrieval adds supporting context.
 
 ### 3. Bidirectional Old Law ↔ New Law Mapper
 Maintains an indexed statutory crosswalk dictionary in `backend/app/services/law_mapper.py` covering major provisions across:
@@ -90,10 +95,9 @@ Maintains an indexed statutory crosswalk dictionary in `backend/app/services/law
 
 Automatically enriches both **Offense Identifier** and **Law Tutor** outputs with side-by-side legacy and new statutory badges, plus exposes a dedicated instant lookup endpoint (`/api/v1/offense/law-map`).
 
-### 4. Verified-Only Citation Highlighter
-To eliminate blind trust in AI citations:
-- Every response includes both human-readable citation strings and a structured `citation_details` array.
-- Each entry in `citation_details` contains the **exact Act name**, **PDF page number**, and the **verbatim retrieved bare-act snippet** from ChromaDB—enabling the Flutter app to render tappable citation pills that open a proof modal showing the original statutory paragraph.
+### 4. Statute citations
+
+Tutor and Offense responses can include readable citations and a structured `citation_details` array. Each entry contains the Act name, PDF page, and retrieved excerpt so users can inspect the source behind an answer.
 
 ### 5. Strict Domain Guardrails
 Vakalat is strictly scoped to **Indian Law**. If a user asks an off-topic technical, coding, cooking, or general trivia question (e.g., *"what is RAG and prompt engineering"*), the pipeline refuses cleanly with a structured out-of-scope response rather than hallucinating an unrelated Act or forced legal analogy.
@@ -106,7 +110,7 @@ Built to grade law school and judiciary exam answers like a strict High Court / 
   - **A — Application to Facts** (`3.5` marks)
   - **C — Conclusion & Legal Relief** (`1.5` marks)
 - Penalizes missing section numbers, vague assertions, and skipped counter-arguments, returning concrete **missing elements**, **examiner remarks**, and a **model distinction-grade IRAC rewrite**.
-- Supports **uploadable handwritten answer sheets or PDFs** (`/irac-coach-file`, `/quiz/grade-file`) using **Gemini Vision OCR** to transcribe handwriting before grading.
+- Accepts handwritten answer images (JPEG, PNG, or WebP) and supported audio recordings at `/irac-coach-file` and `/quiz/grade-file`. Images use Gemini Vision OCR and audio uses speech transcription.
 
 ---
 
@@ -114,11 +118,11 @@ Built to grade law school and judiciary exam answers like a strict High Court / 
 
 | Module | Access | Key Capabilities |
 | :--- | :--- | :--- |
-| **🛡️ Offense Identifier** | Public | Plain-language or voice incident analysis, offense classification, severity/bailable/cognizable metadata, recommended action steps, Old ↔ New law mapping, verified bare-act citations, confidence score, and Hinglish/Hindi/English support. |
+| **🛡️ Offense Identifier** | Public | Text or voice incident analysis, suggested offense classification, old-to-new law mapping, statute excerpts, and support for English, Hindi, and Hinglish. |
 | **🎓 Law Tutor & Tag Search** | Free account | Deep-dive statutory tutoring supporting 6 instant study modes: `\full`, `\summary`, `\points`, `\quotes` (verbatim Act quotes), `\example` (practical illustration), and `\punishment`. |
 | **📝 AI 50-Mark Quiz Engine** | Free account | Dynamic 5-question subjective scenario tests (10 marks each = 50 total), strict AI grading, handwritten answer sheet OCR grading, and persisted attempt history in SQL. |
-| **🏛️ IRAC Answer Coach** | Free account | Strict pillar-by-pillar judicial grading (`Issue 2.0`, `Rule 3.0`, `Application 3.5`, `Conclusion 1.5`) with examiner feedback, weakness diagnosis, and model answer rewrites from text, photo, or PDF. |
-| **🎙️ Voice & Audio Suite** | Public / Integrated | Offline speech-to-text transcription via OpenAI Whisper and natural Indian neural speech synthesis via Microsoft Edge-TTS. |
+| **🏛️ IRAC Answer Coach** | Free account | Pillar-by-pillar IRAC grading with feedback and model answers from text, images, or audio. |
+| **🎙️ Voice & Audio Suite** | Public / Integrated | Gemini speech transcription with local Whisper fallback, plus Indian neural voices through Edge-TTS. |
 | **🔐 Free accounts** | Public / Protected | JWT (`HS256`) registration/login, bcrypt password hashing, free access to study tools, and private quiz history. |
 
 ---
@@ -131,7 +135,7 @@ Built to grade law school and judiciary exam answers like a strict High Court / 
 | **LLM & Vision OCR** | `Google Gemini 3.5 Flash Lite` (`langchain-google-genai`) | Cross-lingual query translation, grounded legal reasoning, strict IRAC/quiz grading, handwritten answer OCR |
 | **Embeddings** | `all-MiniLM-L6-v2` (`sentence-transformers 3.3.1`) | Local CPU/GPU dense embeddings with zero per-token embedding cost |
 | **Vector Database** | `ChromaDB 0.6.3` | Persistent HNSW vector index over `12,239` statutory bare-act chunks (`indian_laws` collection) |
-| **Speech-to-Text** | `OpenAI Whisper 20240930` | Multi-format audio transcription (`mp3`, `wav`, `m4a`, `ogg`, `webm`) |
+| **Speech-to-Text** | Gemini audio with local Whisper fallback | Multi-format audio transcription (`mp3`, `wav`, `m4a`, `ogg`, `webm`) |
 | **Text-to-Speech** | `Edge-TTS 7.3.1` | High-clarity Indian neural voices (`en-IN-NeerjaNeural`, `hi-IN-SwaraNeural`, `en-IN-NeerjaExpressiveNeural`) |
 | **Relational DB & ORM** | `SQLAlchemy >= 2.0` (PostgreSQL default / SQLite compatible) | User accounts, quiz sessions, grading, and separate tutor and offense histories |
 | **Authentication** | `PyJWT >= 2.10` + `bcrypt >= 4.0` | Stateless `HS256` bearer tokens + salted password hashing |
@@ -183,25 +187,30 @@ Interactive Swagger UI is automatically served at `GET /docs` and ReDoc at `GET 
 | Group | Method & Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
 | **System** | `GET /` | Public | API service metadata & documentation links |
-| **System** | `GET /health` | Public | Health check reporting indexed ChromaDB chunk count |
+| **System** | `GET /health` | Public | Service health and version |
 | **Auth** | `POST /api/v1/auth/register` | Public | Register a new account and receive a JWT access token |
 | **Auth** | `POST /api/v1/auth/login` | Public | Authenticate with email/password for a JWT token |
 | **Auth** | `GET /api/v1/auth/me` | Bearer | Fetch current user profile |
 | **Auth** | `GET /api/v1/auth/tutor-access-check` | Bearer | Verify whether current user has access to free Law Tutor modules |
+| **Auth** | `POST /api/v1/auth/google/start` | Public / Bearer for linking | Start the optional Google sign-in or account-link flow |
+| **Auth** | `GET /api/v1/auth/google/callback` | Google OAuth flow | Handle Google’s response and redirect back to the website |
+| **Auth** | `POST /api/v1/auth/google/exchange` | One-time code and verifier | Redeem the web handoff for an API session |
 | **Offense** | `POST /api/v1/offense/identify` | Public | Analyze incident text, return applicable laws, Old↔New mapping & citations |
-| **Offense** | `POST /api/v1/offense/identify-voice` | Public | Multipart audio upload → Whisper STT → Offense analysis + optional TTS MP3 |
+| **Offense** | `POST /api/v1/offense/identify-voice` | Public | Transcribe an audio upload and analyze the incident |
 | **Offense** | `GET /api/v1/offense/law-map` | Public | Instant IPC/CrPC/IEA ↔ BNS/BNSS/BNSA crosswalk lookup (`?query=...`) |
-| **Audio** | `POST /api/v1/audio/transcribe` | Public | Transcribe uploaded audio file to text using Whisper |
+| **Offense** | `GET /api/v1/offense/history` | Bearer | List the signed-in user's incident analyses |
+| **Audio** | `POST /api/v1/audio/transcribe` | Public | Transcribe an audio upload using Gemini with Whisper fallback |
 | **Audio** | `POST /api/v1/audio/synthesize` | Public | Generate spoken MP3 stream from text (`en`, `hi`, `hinglish`) |
 | **Audio** | `GET /api/v1/audio/synthesize` | Public | GET convenience wrapper for streaming TTS audio |
 | **Audio** | `GET /api/v1/audio/voices` | Public | List supported Edge-TTS neural voice IDs |
 | **Tutor** | `POST /api/v1/tutor/explain` | Free account | Statutory Q&A supporting tags (`\summary`, `\points`, `\quotes`, `\example`, `\punishment`, `\full`) |
+| **Tutor** | `GET /api/v1/tutor/history` | Free account | List the signed-in user's tutor questions and answers |
 | **Tutor** | `POST /api/v1/tutor/quiz/generate` | Free account | Generate a 5-question, 50-mark scenario-based legal exam |
 | **Tutor** | `POST /api/v1/tutor/quiz/grade` | Free account | Grade typed quiz answers (50 marks total) & persist to history |
-| **Tutor** | `POST /api/v1/tutor/quiz/grade-file` | Free account | OCR + grade uploaded handwritten images/PDFs for a quiz session |
+| **Tutor** | `POST /api/v1/tutor/quiz/grade-file` | Free account | Extract an answer from an image or audio recording and grade it |
 | **Tutor** | `GET /api/v1/tutor/quiz/history` | Free account | Retrieve user's past quiz sessions and scores |
 | **Tutor** | `POST /api/v1/tutor/irac-coach` | Free account | Strict judicial IRAC grading (Issue/Rule/Application/Conclusion) on text |
-| **Tutor** | `POST /api/v1/tutor/irac-coach-file` | Free account | Strict judicial IRAC grading on uploaded handwritten images/PDFs via Vision OCR |
+| **Tutor** | `POST /api/v1/tutor/irac-coach-file` | Free account | Grade a handwritten image or audio answer using the IRAC rubric |
 
 ---
 
@@ -238,8 +247,9 @@ Vakalat gemini/
 │   ├── Acts/                        # 26 official Indian Act PDFs
 │   ├── chroma_db/                   # Local persisted Chroma vector index (gitignored)
 │   └── vakalat.db                   # Local SQLite database (gitignored)
-├── FLUTTER_INTEGRATION_GUIDE.md     # Complete Flutter Dio client, models & UI integration blueprint
-├── HOSTING_AND_DEPLOYMENT_GUIDE.md  # Cloud VPS / Docker / Render / Railway hosting & production guide
+├── Dockerfile                       # Backend image with prebuilt ChromaDB index
+├── render.yaml                      # Render service blueprint
+├── ROADMAP_IMPLEMENTATION_GUIDE.md   # Planned improvements
 ├── requirements.txt                 # Python dependencies
 ├── .env.example                     # Required environment variables template
 └── README.md                        # Project overview & documentation
@@ -317,10 +327,23 @@ For a local MCP client, choose the stdio transport, set the working directory to
 
 The server waits for MCP messages on standard input. Statute searches use the same index and embedding configuration as the backend. To try the agent from the app, ask the Law Tutor “What replaced IPC Section 420? Give me the source pages. /summary”.
 
-## 📱 Mobile & Cloud Documentation
+## Deploying the backend
 
-- **For Flutter Developers**: See [FLUTTER_INTEGRATION_GUIDE.md](./FLUTTER_INTEGRATION_GUIDE.md) for base URL configuration (Android Emulator / iOS Simulator / Physical Device), `Dio` auth interceptors, multipart audio/answer-sheet uploads, modal citation sheets, and full Dart JSON models.
-- **For DevOps / Production Hosting**: See [HOSTING_AND_DEPLOYMENT_GUIDE.md](./HOSTING_AND_DEPLOYMENT_GUIDE.md) for deploying independently on a VPS (Ubuntu + Nginx + HTTPS + Systemd), Docker containers, PostgreSQL migration, and FFmpeg installation.
+The [Render blueprint](render.yaml) defines a Docker web service and uses `/health` for its health check. The [Docker image](Dockerfile) builds the statute index before deployment and serves it with one API worker.
+
+In Render's **Environment** settings, set `DATABASE_URL` to the pooled connection string for the Neon `vakalat_db` database. Set `GOOGLE_API_KEY` and a strong `JWT_SECRET_KEY` there too. After a database URL change, choose **Save and deploy** and check that the service becomes Live. The backend initializes its application tables on startup. [Neon connection pooling](https://neon.com/docs/connect/connection-pooling) · [Render environment variables](https://render.com/docs/configure-environment-variables)
+
+### Request limits
+
+Limits use rolling 60-second windows per worker. By default, the API allows 60 requests per IP and 600 per worker. Login, registration, and Google sign-in start share a limit of 5 attempts per IP and 60 per worker. AI routes allow 6 requests per client and 20 per worker, including up to 3 AI uploads per client. Render permits one active AI request at a time through `AI_MAX_CONCURRENT=1`. The backend returns `429` with `Retry-After` when it rejects a request for capacity or rate.
+
+## Backend tests
+
+Run the request-limit, answer-delivery, and Google sign-in tests without calling live AI services.
+
+```bash
+python -m unittest backend.tests.test_request_limits backend.tests.test_answer_delivery backend.tests.test_google_auth -v
+```
 
 ---
 
@@ -340,8 +363,8 @@ Vakalat's modular RAG and FastAPI architecture makes it ready to evolve from a d
 - **🗺️ State-Specific Bare-Act & Amendment Packs**: Support state judicial service (PCS-J) syllabi (e.g., UP, Delhi, Rajasthan, Bihar Rent Control & Revenue Acts) via isolated ChromaDB metadata namespaces.
 
 ### Phase 5 — Production Scale & Enterprise Hardening
-- **Rate limiting and audit logs** for per-IP and per-user usage controls and encrypted audit trails.
-- **⚡ Managed Vector Search & Async Task Queues**: Optional migration from local ChromaDB + SQLite to Qdrant/Pinecone + PostgreSQL, backed by Redis/Celery workers for heavy batch OCR and multi-page PDF grading.
+- Shared rate limits across multiple workers and structured audit logs.
+- Optional managed vector search and background queues for longer OCR and grading jobs.
 
 ---
 
@@ -369,13 +392,13 @@ google_identities and google_oauth_flows beside the existing users table.
 Missing Google settings disable the Google flow while leaving password
 authentication available.
 
-The website calls POST /api/v1/auth/google/start. Google returns to the
+For a website that implements Google sign-in, the integration starts with POST /api/v1/auth/google/start. Google returns to the
 backend callback, which validates the ID token and redirects the browser to
 /api/auth/google/finish on the configured website with a one-use code.
 The website server redeems it within 90 seconds via POST
 /api/v1/auth/google/exchange using its browser-bound verifier.
 Keep callback and finish query strings out of logs.
 
-Existing password users sign in first and link a matching Google account
-from Account. The Google subject is the permanent identity key.
-Run python -m unittest backend.tests.test_google_auth for the offline tests.
+Account linking requires an existing signed-in session and a matching Google email.
+The Google subject is the permanent identity key. The current website uses
+email/password sign-in.
