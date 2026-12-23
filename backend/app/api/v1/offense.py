@@ -88,12 +88,10 @@ async def identify_offense(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"AI service error: {str(e)}",
         )
-    except ValueError as e:
-        # JSON parsing failed
-        logger.error(f"Response parsing error: {e}")
+    except ValueError:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Response parsing error: {str(e)}",
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The AI response couldn't be processed. Please retry.",
         )
     except Exception as e:
         logger.error(f"Unexpected error during offense identification: {e}")
@@ -219,11 +217,10 @@ async def identify_offense_voice(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"AI service error: {str(e)}",
         )
-    except ValueError as e:
-        logger.error(f"JSON parsing error during voice analysis: {e}")
+    except ValueError:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Response parsing error: {str(e)}",
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The AI response couldn't be processed. Please retry.",
         )
     except Exception as e:
         logger.error(f"Unexpected error in voice offense pipeline: {e}")

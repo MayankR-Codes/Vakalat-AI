@@ -185,7 +185,10 @@ class OffenseChain:
                 lines = lines[:-1]
             text = "\n".join(lines).strip()
 
-        return json.loads(text)
+        data = json.loads(text)
+        if not isinstance(data, dict) or not data:
+            raise ValueError("Expected a nonempty JSON object.")
+        return data
 
 
     def _dict_to_response(
@@ -368,21 +371,16 @@ class OffenseChain:
         # Step 4: Call Gemini
         try:
             response = await self.llm.ainvoke(messages)
-            raw_text = response.content
-            logger.debug(f"Gemini raw response (first 200 chars): {raw_text[:200]}")
         except Exception as e:
             logger.error(f"Gemini API call failed: {e}")
             raise RuntimeError(f"LLM call failed: {e}") from e
 
         # Step 5: Parse JSON from Gemini's response
         try:
-            data = self._parse_gemini_response(raw_text)
-        except json.JSONDecodeError as e:
-            logger.error(f"JSON parse failed. Raw output: {raw_text[:400]}")
-            raise ValueError(
-                f"Gemini returned invalid JSON: {e}. "
-                f"Raw output preview: {raw_text[:200]}"
-            ) from e
+            data = self._parse_gemini_response(response.text())
+        except ValueError as e:
+            logger.warning("Could not parse Gemini offense response (%s).", type(e).__name__)
+            raise ValueError("Gemini returned an unreadable offense response.") from e
 
         # Step 6: Validate and return structured response
         result = self._dict_to_response(

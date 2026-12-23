@@ -3,13 +3,46 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from google.api_core.exceptions import BadRequest, ServiceUnavailable
+from fastapi import HTTPException, Response
+from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 
+from backend.app.api.v1.offense import identify_offense
+from backend.app.chains.offense_chains import OffenseChain
+from backend.app.models.offense import OffenseIdentifyRequest
 from backend.app.services.answer_cache import AnswerCache
 from backend.app.services.gemini import Gemini
 
 
 class AnswerDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_offense_accepts_string_and_gemini_content_blocks(self):
+        payload = '{"primary_offense":"Snatching","primary_act":"BNS"}'
+        request = OffenseIdentifyRequest(query="Someone grabbed my bag and ran.")
+        for content in (
+            payload,
+            [{"type": "thinking", "thinking": "Internal model output."}, payload[:20],
+             {"type": "text", "text": payload[20:]}],
+        ):
+            with self.subTest(content_type=type(content).__name__):
+                chain = OffenseChain.__new__(OffenseChain)
+                chain.llm = Mock(ainvoke=AsyncMock(return_value=AIMessage(content=content)))
+                chain._retrieve_context = Mock(return_value=("", []))
+                with patch("backend.app.api.v1.offense.get_offense_chain", return_value=chain):
+                    result = await identify_offense(request, Response(), current_user=None, db=None)
+                self.assertEqual(result.primary_offense, "Snatching")
+
+    async def test_offense_returns_retryable_error_for_unreadable_output(self):
+        request = OffenseIdentifyRequest(query="Someone grabbed my bag and ran.")
+        for content in ('Invalid JSON', '[]', [{"type": "thinking", "thinking": "No answer."}]):
+            chain = OffenseChain.__new__(OffenseChain)
+            chain.llm = Mock(ainvoke=AsyncMock(return_value=AIMessage(content=content)))
+            chain._retrieve_context = Mock(return_value=("", []))
+            with patch("backend.app.api.v1.offense.get_offense_chain", return_value=chain):
+                with self.assertRaises(HTTPException) as raised:
+                    await identify_offense(request, Response(), current_user=None, db=None)
+            self.assertEqual(raised.exception.status_code, 502)
+            self.assertIn("retry", raised.exception.detail)
+
     async def test_repeat_calls_share_work_and_cache_is_account_scoped(self):
         cache = AnswerCache(ttl=900)
         generate = AsyncMock(side_effect=["first", "other account", "guest", "expired"])
