@@ -25,6 +25,7 @@ tests/
 !backend/tests/
 backend/tests/*
 !backend/tests/test_request_limits.py
+!backend/tests/test_google_auth.py
 !backend/tests/test_answer_delivery.py
 .pytest_cache/
 .coverage

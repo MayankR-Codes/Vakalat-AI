@@ -348,3 +348,34 @@ Vakalat's modular RAG and FastAPI architecture makes it ready to evolve from a d
 ## ⚠️ Disclaimer
 
 *Vakalat is an AI-powered legal education and informational assistance platform. Outputs generated from the indexed statutory corpus do not constitute formal legal advice or establish an attorney–client relationship. Always consult a qualified advocate enrolled with the Bar Council of India before taking legal action.*
+
+## Google web sign-in
+
+Create a Google Auth Platform Web application client with the exact callback
+URL below. Set these environment variables on the backend service. The
+OAuth client secret and the Gemini API key are different credentials.
+
+~~~dotenv
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REDIRECT_URI=https://vakalat-backend.onrender.com/api/v1/auth/google/callback
+GOOGLE_FRONTEND_ORIGIN=http://localhost:3000
+~~~
+
+Use the exact frontend origin without a path. For production replace the
+localhost value with the HTTPS site origin and set the same WEB_ORIGIN in
+Next.js. Deploy the application after configuring Render. Startup creates
+google_identities and google_oauth_flows beside the existing users table.
+Missing Google settings disable the Google flow while leaving password
+authentication available.
+
+The website calls POST /api/v1/auth/google/start. Google returns to the
+backend callback, which validates the ID token and redirects the browser to
+/api/auth/google/finish on the configured website with a one-use code.
+The website server redeems it within 90 seconds via POST
+/api/v1/auth/google/exchange using its browser-bound verifier.
+Keep callback and finish query strings out of logs.
+
+Existing password users sign in first and link a matching Google account
+from Account. The Google subject is the permanent identity key.
+Run python -m unittest backend.tests.test_google_auth for the offline tests.

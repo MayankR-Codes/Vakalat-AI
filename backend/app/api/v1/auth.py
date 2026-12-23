@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from ...api.deps import get_current_user
+from .google_auth import GoogleIdentity, google_router
 from ...db.database import get_db
 from ...models.user import (
     TokenResponse,
@@ -19,6 +20,7 @@ from ...services.auth_service import (
 )
 
 auth_router = APIRouter()
+auth_router.include_router(google_router)
 
 
 @auth_router.post(
@@ -80,9 +82,11 @@ def login_user(request: UserLogin, db: Session = Depends(get_db)):
     status_code=status.HTTP_200_OK,
     summary="Get Current User Profile",
 )
-def get_me(current_user: User = Depends(get_current_user)):
+def get_me(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Returns the authenticated user's profile."""
-    return UserResponse.model_validate(current_user)
+    profile = UserResponse.model_validate(current_user)
+    profile.google_linked = db.query(GoogleIdentity).filter_by(user_id=current_user.id).first() is not None
+    return profile
 
 
 @auth_router.get("/tutor-access-check", summary="Check signed-in tutor access")

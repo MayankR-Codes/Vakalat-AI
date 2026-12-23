@@ -19,3 +19,11 @@ services:
         value: "false"
       - key: AI_MAX_CONCURRENT
         value: "1"
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        value: https://vakalat-backend.onrender.com/api/v1/auth/google/callback
+      - key: GOOGLE_FRONTEND_ORIGIN
+        sync: false

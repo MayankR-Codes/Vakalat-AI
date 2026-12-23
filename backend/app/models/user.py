@@ -58,6 +58,7 @@ class UserResponse(BaseModel):
     full_name: str
     is_active: bool
     created_at: datetime
+    google_linked: bool = False
 
     model_config = {"from_attributes": True}
 

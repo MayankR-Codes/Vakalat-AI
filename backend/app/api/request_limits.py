@@ -96,7 +96,7 @@ class RequestLimits:
 
         now = time.monotonic()
         rules = [("api-global", 600), (("ip", peer), self.ip_rpm)]
-        if method == "POST" and route in {"/auth/login", "/auth/register"}:
+        if method == "POST" and route in {"/auth/login", "/auth/register", "/auth/google/start"}:
             rules.extend([(("auth", peer), self.auth_rpm), ("auth-global", 60)])
         wait = self.windows.admit(rules, now)
         if wait:

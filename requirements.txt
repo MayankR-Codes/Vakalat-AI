@@ -42,3 +42,7 @@ bcrypt>=4.0.0
 email-validator>=2.2.0
 mcp==1.30.0
 Pillow>=10.4,<13
+
+# Server-side Google ID token validation and authorization-code exchange
+google-auth[requests]>=2.38,<3
+requests>=2.32,<3
