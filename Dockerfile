@@ -35,4 +35,4 @@ ENV HF_HUB_OFFLINE=1 \
 
 EXPOSE 8000
 
-CMD ["sh", "-ec", ": \"${DATABASE_URL:?Set DATABASE_URL to the Neon connection string}\"; : \"${GOOGLE_API_KEY:?Set GOOGLE_API_KEY}\"; : \"${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}\"; exec python -m uvicorn backend.app.main:app --host 0.0.0.0 --port \"${PORT:-8000}\" --workers 1"]
+CMD ["sh", "-ec", ": \"${DATABASE_URL:?Set DATABASE_URL to the Neon connection string}\"; : \"${GOOGLE_API_KEY:?Set GOOGLE_API_KEY}\"; : \"${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}\"; exec python -m uvicorn backend.app.main:app --host 0.0.0.0 --port \"${PORT:-8000}\" --workers 1 --no-access-log"]

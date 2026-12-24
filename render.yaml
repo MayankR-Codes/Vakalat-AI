@@ -11,6 +11,8 @@ services:
         sync: false
       - key: GOOGLE_API_KEY
         sync: false
+      - key: REGISTRATION_KEY
+        sync: false
       - key: JWT_SECRET_KEY
         sync: false
       - key: EMBEDDING_PROVIDER

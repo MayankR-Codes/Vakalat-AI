@@ -41,6 +41,7 @@ def create_access_token(
     payload = {
         "sub": str(subject),
         "exp": expire,
+        "issued_ms": int(datetime.now(timezone.utc).timestamp() * 1000),
         "iat": datetime.now(timezone.utc),
     }
     return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)

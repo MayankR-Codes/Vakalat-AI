@@ -19,10 +19,12 @@ from sqlalchemy.orm import Session
 
 from ... import config
 from ...db.database import Base, get_db
-from ...models.user import TokenResponse, User, UserResponse
+from ...models.user import session_revoked, TokenResponse, User, UserResponse
 from ...services.auth_service import create_access_token, decode_access_token, hash_password
 
-google_router = APIRouter(prefix="/google")
+from ..auth_route import AuthRoute
+
+google_router = APIRouter(prefix="/google", route_class=AuthRoute)
 CALLBACK_PATH = "/api/v1/auth/google/callback"
 TOKEN_PATTERN = r"^[A-Za-z0-9_-]{43}$"
 NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
@@ -187,6 +189,8 @@ def exchange(body: Exchange, authorization: str | None = Header(None), db: Sessi
         if not claims or not str(claims.get("sub", "")).isdecimal():
             raise HTTPException(401, "Sign in again to link Google.")
         link_id = int(claims["sub"])
+        if session_revoked(db, link_id, claims):
+            raise HTTPException(401, "Sign in again to link Google.")
 
     linked = db.get(GoogleIdentity, identity.subject)
     if linked:

@@ -1,3 +1,5 @@
+import os
+import time
 import secrets
 import unittest
 from unittest.mock import MagicMock, patch
@@ -94,9 +96,10 @@ class GoogleTests(unittest.TestCase):
             db.commit()
         self.assertEqual(self.exchange(self.callback()["code"]).status_code, 403)
 
+    @patch.dict(os.environ, {"REGISTRATION_KEY": "test-only-key"})
     def test_password_user_approves_link(self):
-        body = {"email":"reader@example.org", "password":"a-test-password", "full_name":"Reader"}
-        password = self.client.post("/api/v1/auth/register", json=body).json()
+        body = {"email":"reader@example.org", "password":"A-test-password1", "full_name":"Reader"}
+        password = self.client.post("/api/v1/auth/register", json=body, headers={"X-Registration-Key": "test-only-key"}).json()
         token = password["access_token"]
         self.assertEqual(self.exchange(self.callback()["code"]).status_code, 409)
         self.assertEqual(self.exchange(self.callback(email="other@example.org")["code"], token).status_code, 409)
@@ -116,6 +119,38 @@ class GoogleTests(unittest.TestCase):
         self.assertIn("error=cancelled", res.headers["location"])
         with self.session() as db:
             self.assertEqual(db.query(User).count(), 0)
+
+    @patch.dict(os.environ, {"REGISTRATION_KEY": "test-only-key"})
+    def test_verified_registration_and_password_recovery(self):
+        prefix = "/api/v1/auth/"
+        headers = {"X-Registration-Key": "test-only-key"}
+        body = {"email": "reader@example.org", "full_name": "Reader", "password": "Strong1!"}
+        register = prefix + "register"
+        reset = prefix + "reset-password"
+        self.assertEqual(self.client.post(register, json=body).status_code, 403)
+        for password in ("weak", "lowercase1!", "A1!" + "é" * 36):
+            self.assertEqual(self.client.post(register, json={**body, "password": password}, headers=headers).status_code, 422)
+        registered = self.client.post(register, json=body, headers=headers)
+        self.assertEqual(registered.status_code, 201)
+        self.assertEqual(self.client.post(register, json=body, headers=headers).status_code, 409)
+        invalid = self.client.post(reset, json={"password": "secret-marker"}, headers=headers)
+        self.assertEqual(invalid.status_code, 422)
+        self.assertNotIn("secret-marker", invalid.text)
+        self.assertEqual(self.client.post(register, json=body, headers={"X-Registration-Key": "wrong"}).status_code, 403)
+        old_session = {"Authorization": "Bearer " + registered.json()["access_token"]}
+        approval = {"email": body["email"], "password": "NewPass2!", "verified_at_ms": time.time_ns() // 1000000}
+        self.assertEqual(self.client.post(reset, json=approval).status_code, 403)
+        for offset in (-601000, 60000):
+            stale = {**approval, "verified_at_ms": approval["verified_at_ms"] + offset}
+            self.assertEqual(self.client.post(reset, json=stale, headers=headers).status_code, 403)
+        self.assertEqual(self.client.post(reset, json=approval, headers=headers).status_code, 200)
+        self.assertEqual(self.client.post(reset, json=approval, headers=headers).status_code, 403)
+        self.assertEqual(self.client.get(prefix + "me", headers=old_session).status_code, 401)
+        self.assertEqual(self.client.post(prefix + "login", json=body).status_code, 401)
+        login = self.client.post(prefix + "login", json=approval)
+        self.assertEqual(login.status_code, 200)
+        fresh = {"Authorization": "Bearer " + login.json()["access_token"]}
+        self.assertEqual(self.client.get(prefix + "me", headers=fresh).status_code, 200)
 
     def test_config_and_expiry(self):
         data = {"origin":"https://wrong.example", "challenge":google._challenge(self.verifier)}

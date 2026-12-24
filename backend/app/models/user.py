@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import Boolean, Column, DateTime, Integer, String
+from sqlalchemy import BigInteger, ForeignKey, Boolean, Column, DateTime, Integer, String
 
 from ..db.database import Base
 
@@ -37,6 +37,17 @@ class User(Base):
 # ─────────────────────────────────────────────────────────────────────────────
 # PYDANTIC V2 SCHEMAS
 # ─────────────────────────────────────────────────────────────────────────────
+
+class PasswordResetState(Base):
+    __tablename__ = "password_reset_state"
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    changed_ms = Column(BigInteger, nullable=False)
+
+
+def session_revoked(db, user_id, claims):
+    state = db.get(PasswordResetState, user_id)
+    return state is not None and claims.get("issued_ms", 0) <= state.changed_ms
+
 
 class UserCreate(BaseModel):
     """Request body for POST /api/v1/auth/register"""

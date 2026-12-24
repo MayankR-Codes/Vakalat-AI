@@ -402,3 +402,19 @@ Keep callback and finish query strings out of logs.
 Account linking requires an existing signed-in session and a matching Google email.
 The Google subject is the permanent identity key. The current website uses
 email/password sign-in.
+
+## Email verification and recovery
+
+The Next.js server sends six-digit Gmail OTPs through Nodemailer and validates a purpose-bound, email-bound proof before calling FastAPI. The browser sends password confirmation to Next.js. Both FastAPI writes require the private X-Registration-Key header.
+
+| POST route | JSON fields | Success |
+| --- | --- | --- |
+| /api/v1/auth/register | email, full_name, password | 201 with access_token, token_type and user |
+| /api/v1/auth/reset-password | email, password, verified_at_ms (integer Unix milliseconds) | 200 with {"ok": true} |
+
+Registration returns 409 for an existing account. Reset returns 404 for an unavailable account. Missing or incorrect server credentials and expired or reused approvals return 403. Invalid inputs return 422 and rate limits return 429. Passwords require six or more characters with an ASCII uppercase letter, lowercase letter, digit and punctuation character, up to 72 UTF-8 bytes. A reset approval must be under ten minutes old. Reset revokes existing bearer sessions.
+
+1. Apply [the authentication migration](backend/migrations/email_verification.sql) in Neon against the existing Vakalat application database. It adds reset tracking and both OTP tables. The frontend migration's separate feedback constraint change belongs to the feedback database.
+2. On Render set DATABASE_URL, JWT_SECRET_KEY and REGISTRATION_KEY as backend secrets. Keep the existing Gemini and Google OAuth settings.
+3. On Vercel configure SMTP_USER, SMTP_APP_PASSWORD (Gmail App Password), FEEDBACK_DATABASE_URL, WEB_SESSION_KEY, WEB_ORIGIN, VAKALAT_API_BASE_URL and the same REGISTRATION_KEY. Set OTP_DATABASE_URL to the pooled application database URL if feedback uses a separate database. The frontend database role must have access to the OTP tables under their row-level security settings. Keep these settings server-side.
+4. After tests pass, deploy the backend and frontend together. Verify signup and recovery with a mailbox you control and confirm an old session requires sign-in.
